@@ -50,7 +50,31 @@ html,body {
 .top {
   position:absolute; top:14cqw; left:6cqw; right:16cqw;
   display:flex; align-items:center; gap:5cqw;
-  transition:transform .85s ease;
+  opacity:0; transform:translateY(4cqw) scale(.9);
+  transition:transform .85s ease,opacity .85s ease;
+}
+.intro-card {
+  position:absolute; inset:0; z-index:2;
+  display:flex; flex-direction:column; align-items:center;
+  justify-content:center; padding:10cqw 9cqw; text-align:center;
+  opacity:1; transform:scale(1);
+  transition:opacity .85s ease,transform .85s ease;
+}
+.intro-cover {
+  width:58cqw; height:58cqw; overflow:hidden;
+  border-radius:17cqw;
+  background:linear-gradient(135deg,var(--c1),var(--c2),var(--c3));
+  box-shadow:0 5cqw 16cqw rgba(0,0,0,.48),0 0 0 1cqw rgba(255,255,255,.13);
+}
+.intro-cover img { width:100%; height:100%; object-fit:cover; display:block; }
+.intro-title {
+  max-width:90cqw; margin-top:8cqw; font-size:8cqw;
+  line-height:1.05; font-weight:850; letter-spacing:-.035em;
+  overflow-wrap:anywhere;
+}
+.intro-artist {
+  margin-top:2.5cqw; font-size:4.6cqw;
+  color:rgba(255,255,255,.78); overflow-wrap:anywhere;
 }
 .disc {
   flex:none; width:34cqw; height:34cqw; border-radius:50%;
@@ -107,7 +131,13 @@ h1 {
 .stage:not(.intro-done) .disc,.stage:not(.intro-done) .blob { animation-play-state:paused; }
 .stage.intro-done .disc,.stage.intro-done .blob { animation-play-state:running; }
 .stage.intro-done .lyr { opacity:1; transform:translateY(0); }
-.stage.intro-done .top { transform:translateY(-4cqw) scale(.92); transform-origin:top left; }
+.stage.intro-done .top {
+  opacity:1; transform:translateY(-4cqw) scale(.92);
+  transform-origin:top left;
+}
+.stage.intro-done .intro-card {
+  opacity:0; transform:scale(1.04); pointer-events:none;
+}
 .stage.rendering *,
 .stage.rendering *::before,
 .stage.rendering *::after {
@@ -122,6 +152,13 @@ h1 {
   <div class="blob b2" id="blob2"></div>
   <div class="blob b3" id="blob3"></div>
   <div class="shade"></div>
+
+  <section class="intro-card" id="introCard">
+    <div class="intro-cover" id="introCover"></div>
+    <h2 class="intro-title" id="introTitle">Título da música</h2>
+    <p class="intro-artist" id="introArtist">Nome do artista</p>
+  </section>
+
   <section class="top" id="top">
     <div class="disc" id="disc"></div>
     <div class="meta">
@@ -130,11 +167,14 @@ h1 {
       <div class="bar"><i id="prog"></i></div>
     </div>
   </section>
+
   <section class="lyr" id="lyr"><div class="lines" id="lines"></div></section>
+
   <div class="ghost off" id="ghost">
     <i class="g-top"></i><i class="g-side"></i><i class="g-bot"></i>
   </div>
 </main>
+
 <script>
 var L = [];
 var END = 1;
@@ -191,11 +231,15 @@ function show() {
 /* CARREGAR CAPA E SÓ AVANÇAR QUANDO ESTIVER PRONTA */
 function setCover(dataUrl, onReady) {
   $("disc").innerHTML = "";
+  $("introCover").innerHTML = "";
+
   if (!dataUrl) {
     if (onReady) onReady();
     return;
   }
+
   var im = new Image();
+
   im.onload = function() {
     try {
       var c = document.createElement("canvas");
@@ -204,6 +248,7 @@ function setCover(dataUrl, onReady) {
       g.drawImage(im, 0, 0, 40, 40);
       var d = g.getImageData(0, 0, 40, 40).data;
       var m = {};
+
       for (var i = 0; i < d.length; i += 4) {
         var r = d[i], gg = d[i + 1], b = d[i + 2];
         var mx = Math.max(r, gg, b);
@@ -213,10 +258,12 @@ function setCover(dataUrl, onReady) {
         m[k] = m[k] || {n:0,r:0,g:0,b:0};
         m[k].n++; m[k].r += r; m[k].g += gg; m[k].b += b;
       }
+
       var a = Object.keys(m).map(function(k) {
         var o = m[k];
         return {n:o.n,c:[o.r/o.n,o.g/o.n,o.b/o.n].map(Math.round)};
       }).sort(function(x,y) { return y.n-x.n; });
+
       var out = [];
       a.forEach(function(o) {
         if (out.length < 3 && out.every(function(p) {
@@ -224,33 +271,47 @@ function setCover(dataUrl, onReady) {
             Math.abs(p[2]-o.c[2]) > 120;
         })) out.push(o.c);
       });
+
       while (out.length < 3) out.push(out[0] || [123,47,247]);
+
       ["--c1","--c2","--c3"].forEach(function(k,j) {
         document.documentElement.style.setProperty(k,"rgb("+out[j].join(",")+")");
       });
     } catch (e) {
       console.warn("Não foi possível analisar as cores da capa.", e);
     }
+
     $("disc").appendChild(im);
+    $("introCover").appendChild(im.cloneNode(true));
+
     if (onReady) onReady();
   };
+
   im.onerror = function() {
     console.warn("Não foi possível carregar a imagem da capa.");
     if (onReady) onReady();
   };
+
   im.src = dataUrl;
 }
 
 /* RECEBER DADOS DA APLICAÇÃO */
 window.kmDataReady = false;
+
 window.kmSetData = function(data) {
   window.kmDataReady = false;
+
   $("songTitle").textContent = data.title || "Título da música";
   $("songArtist").textContent = data.artist || "Nome do artista";
+  $("introTitle").textContent = data.title || "Título da música";
+  $("introArtist").textContent = data.artist || "Nome do artista";
+
   L = Array.isArray(data.lyrics) ? data.lyrics : [];
   END = Math.max(1, Number(data.segmentDuration) || 1);
   INTRO = Math.max(0, Number(data.introDuration) || 2.2);
+
   renderLines();
+
   setCover(data.cover || "", function() {
     show();
     window.kmDataReady = true;
@@ -264,8 +325,10 @@ window.kmSetPlayback = function(seconds, isPlaying) {
   $("blob1").style.transform = "";
   $("blob2").style.transform = "";
   $("blob3").style.transform = "";
+
   t = Math.max(0, Number(seconds) || 0);
   playing = !!isPlaying;
+
   stage.classList.toggle("paused", !playing);
   show();
 };
@@ -275,28 +338,38 @@ window.kmRenderFrame = function(seconds) {
   t = Math.max(0, Number(seconds) || 0);
   stage.classList.add("rendering");
   stage.classList.toggle("intro-done", t >= INTRO);
+
   var afterIntro = Math.max(0, t - INTRO);
   var rotation = afterIntro * 360 / 16;
+
   $("disc").style.transform = "rotate(" + rotation + "deg)";
+
   var p1 = Math.sin(t * Math.PI * 2 / 14);
   var p2 = Math.sin(t * Math.PI * 2 / 17);
   var p3 = Math.sin(t * Math.PI * 2 / 12);
+
   $("blob1").style.transform = "translate(" + (17.5+17.5*p1) +
     "cqw," + (15+15*p1) + "cqw) scale(" + (1.1+.1*p1) + ")";
+
   $("blob2").style.transform = "translate(" + (-20-20*p2) +
     "cqw," + (-12.5-12.5*p2) + "cqw) scale(" + (1-.15*p2) + ")";
+
   $("blob3").style.transform = "translate(" + (20+20*p3) +
     "cqw," + (-15-15*p3) + "cqw) scale(" + (1.15+.15*p3) + ")";
+
   if (t >= INTRO) {
     $("top").style.transform = "translateY(-4cqw) scale(.92)";
   } else {
     $("top").style.transform = "none";
   }
+
   $("lyr").style.opacity = t >= INTRO ? "1" : "0";
   $("lyr").style.transform =
     t >= INTRO ? "translateY(0)" : "translateY(5cqw)";
+
   updateLyrics();
   updateProgress();
+
   return true;
 };
 
@@ -309,15 +382,21 @@ window.kmToggleGhost = function() {
 window.kmReset = function() {
   t = 0;
   idx = -1;
+
   stage.classList.remove("rendering");
   stage.classList.remove("intro-done");
+
   $("disc").style.transform = "";
   $("blob1").style.transform = "";
   $("blob2").style.transform = "";
   $("blob3").style.transform = "";
   $("top").style.transform = "";
+  $("top").style.opacity = "";
+  $("introCard").style.opacity = "";
+  $("introCard").style.transform = "";
   $("lyr").style.opacity = "";
   $("lyr").style.transform = "";
+
   lines.style.transform = "translateY(0)";
   show();
 };
