@@ -1,53 +1,39 @@
-name: Create and build KM Shorts
+
+name: Build KM Shorts APK
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  create-and-build:
+  build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Download project
         uses: actions/checkout@v4
 
-      - name: Set up Flutter
+      - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - name: Generate Flutter project
-        run: |
-          flutter create --platforms=android --project-name=km_shorts --org=com.kabanamaster.km_shorts /tmp/km_shorts
-          rsync -a --exclude='.git' /tmp/km_shorts/ ./
-
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Analyze project
+      - name: Check code
         run: flutter analyze
 
       - name: Build APK
         run: flutter build apk --debug
 
-      - name: Commit generated project
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "Generate initial Flutter KM Shorts project"
-            git push
-          fi
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: km-shorts-debug-apk
+          name: KM-Shorts-APK
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
