@@ -1,5 +1,5 @@
 
-name: Analyze KM Shorts
+name: Analyze and Check KM Shorts
 
 on:
   workflow_dispatch:
@@ -21,8 +21,24 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Check Flutter
+        run: flutter doctor -v
+
       - name: Install dependencies
         run: flutter pub get
 
       - name: Analyze Dart code
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Configure Android local properties
+        run: |
+          FLUTTER_BIN="$(readlink -f "$(command -v flutter)")"
+          FLUTTER_ROOT="$(dirname "$(dirname "$FLUTTER_BIN")")"
+          echo "flutter.sdk=$FLUTTER_ROOT" > android/local.properties
+          echo "sdk.dir=$ANDROID_HOME" >> android/local.properties
+
+      - name: Compile Android Kotlin without building APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew :app:compileDebugKotlin
