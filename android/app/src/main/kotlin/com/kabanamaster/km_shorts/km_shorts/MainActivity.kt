@@ -115,7 +115,8 @@ class MainActivity : FlutterActivity() {
         renderDuration = duration
         renderFps = fps
 
-        totalFrames = (duration * fps).toInt().coerceAtLeast(1)
+        // Arredondar para cima para não perder o último fotograma.
+        totalFrames = kotlin.math.ceil(duration * fps).toInt().coerceAtLeast(1)
         currentFrame = 0
 
         try {
@@ -214,7 +215,7 @@ class MainActivity : FlutterActivity() {
     }
 
     /*
-     * ESPERAR QUE A CAPA E OS DADOS ESTEJAM PRONTOS
+     * Esperar que a capa e os dados estejam prontos.
      * Verifica a cada 100 ms, até ao limite de 15 segundos.
      */
     private fun waitForDataReady(
