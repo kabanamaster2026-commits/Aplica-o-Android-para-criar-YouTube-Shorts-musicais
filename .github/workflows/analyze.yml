@@ -15,14 +15,22 @@ jobs:
       - name: Download project
         uses: actions/checkout@v4
 
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - name: Check Flutter
-        run: flutter doctor -v
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
 
       - name: Install dependencies
         run: flutter pub get
@@ -38,7 +46,4 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" >> android/local.properties
 
       - name: Compile Android Kotlin without building APK
-        run: |
-          chmod +x android/gradlew
-          cd android
-          ./gradlew :app:compileDebugKotlin
+        run: gradle -p android :app:compileDebugKotlin
