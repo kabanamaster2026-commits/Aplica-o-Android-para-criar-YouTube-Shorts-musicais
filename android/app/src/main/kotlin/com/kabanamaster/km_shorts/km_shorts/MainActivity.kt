@@ -32,7 +32,6 @@ class MainActivity : FlutterActivity() {
     private var frameDirectory: File? = null
     private var totalFrames = 0
     private var currentFrame = 0
-    private var renderDuration = 0.0
     private var renderFps = 30
 
     private val renderWidth = 360
@@ -112,11 +111,12 @@ class MainActivity : FlutterActivity() {
         result: MethodChannel.Result
     ) {
         renderResult = result
-        renderDuration = duration
         renderFps = fps
 
-        // Arredondar para cima para não perder o último fotograma.
-        totalFrames = kotlin.math.ceil(duration * fps).toInt().coerceAtLeast(1)
+        totalFrames = kotlin.math.ceil(duration * fps)
+            .toInt()
+            .coerceAtLeast(1)
+
         currentFrame = 0
 
         try {
@@ -154,7 +154,6 @@ class MainActivity : FlutterActivity() {
             webView.setBackgroundColor(Color.rgb(11, 10, 16))
             webView.settings.javaScriptEnabled = true
             webView.settings.domStorageEnabled = true
-
             webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
 
             webView.layoutParams = FrameLayout.LayoutParams(
@@ -193,8 +192,11 @@ class MainActivity : FlutterActivity() {
                         Base64.NO_WRAP
                     )
 
+                    // Preserva corretamente acentos e caracteres especiais.
                     val javascript =
-                        "window.kmSetData(JSON.parse(atob('$encoded'))); true;"
+                        "window.kmSetData(JSON.parse(" +
+                        "decodeURIComponent(escape(atob('$encoded')))" +
+                        ")); true;"
 
                     webView.evaluateJavascript(javascript) {
                         waitForDataReady(webView, 150)
@@ -214,10 +216,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /*
-     * Esperar que a capa e os dados estejam prontos.
-     * Verifica a cada 100 ms, até ao limite de 15 segundos.
-     */
     private fun waitForDataReady(
         webView: WebView,
         attemptsLeft: Int
@@ -228,7 +226,9 @@ class MainActivity : FlutterActivity() {
             "window.kmDataReady === true;"
         ) { value ->
 
-            if (renderWebView !== webView) return@evaluateJavascript
+            if (renderWebView !== webView) {
+                return@evaluateJavascript
+            }
 
             if (value == "true") {
                 currentFrame = 0
@@ -263,6 +263,7 @@ class MainActivity : FlutterActivity() {
         webView.evaluateJavascript(
             "window.kmRenderFrame($seconds);"
         ) {
+
             webView.postOnAnimation {
 
                 if (renderWebView !== webView) {
