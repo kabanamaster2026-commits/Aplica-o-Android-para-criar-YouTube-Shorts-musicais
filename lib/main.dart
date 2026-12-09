@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:audio_metadata_reader/audio_metadata_reader.dart';
+import 'package:http/http.dart' as http;
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
@@ -44,6 +47,8 @@ class _EditorScreenState extends State<EditorScreen> {
       TextEditingController();
   final TextEditingController _lyricsController =
       TextEditingController();
+  String _albumName = '';
+String _lyricsStatus = 'Ainda não foi pesquisada nenhuma letra.';
 
   String? _audioPath;
   String? _imagePath;
@@ -52,41 +57,230 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _isLoading = false;
 
   Future<void> _pickAudio() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.audio,
-    );
+  final result = await FilePicker.platform.pickFiles(
+    type: FileType.audio,
+    allowMultiple: false,
+  );
 
-    if (result == null || result.files.single.path == null) return;
+  if (result == null || result.files.single.path == null) return;
 
-    final path = result.files.single.path!;
+  final path = result.files.single.path!;
+  final file = File(path);
 
-    setState(() {
-      _audioPath = path;
-      _audioName = result.files.single.name;
-      _isLoading = true;
+  String? title;
+  String? artist;
+  String? album;
 
-      if (_titleController.text.isEmpty) {
-        _titleController.text = result.files.single.name
-            .replaceAll(RegExp(r'\.[^.]+$'), '');
-      }
-    });
+  // Ler os metadados do ficheiro M4A.
+  try {
+    final metadata = readMetadata(file, getImage: false);
+    title = metadata.title?.trim();
+    artist = metadata.artist?.trim();
+    album = metadata.album?.trim();
+  } catch (_) {
+    // O ficheiro pode não ter metadados.
+  }
 
-    try {
-      await _player.setFilePath(path);
-      await _player.pause();
-      if (mounted) {
-        setState(() {
-          _isPlaying = false;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        _showMessage('Não foi possível abrir este áudio.');
-      }
+  setState(() {
+    _audioPath = path;
+    _audioName = result.files.single.name;
+    _isLoading = true;
+
+    _titleController.text =
+        (title != null && title.isNotEmpty)
+            ? title
+            : result.files.single.name.replaceAll(
+                RegExp(r'\.[^.]+$'),
+                '',
+              );
+
+    if (artist != null && artist.isNotEmpty) {
+      _artistController.text = artist;
+    } else {
+      _artistController.clear();
+    }
+
+    _albumName = album ?? '';
+    _lyricsController.clear();
+    _lyricsStatus = 'A preparar pesquisa da letra...';
+  });
+
+  try {
+    await _player.setFilePath(path);
+    await _player.pause();
+
+    if (mounted) {
+      setState(() {
+        _isPlaying = false;
+        _isLoading = false;
+      });
+    }
+
+    if (_titleController.text.trim().isNotEmpty &&
+        _artistController.text.trim().isNotEmpty) {
+      await _searchLyrics();
+    } else {
+      setState(() {
+        _lyricsStatus =
+            'Não encontrei todos os dados. Confirma o título e o artista.';
+      });
+    }
+  } catch (_) {
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _lyricsStatus = 'Não foi possível abrir o ficheiro de áudio.';
+      });
     }
   }
+}
+
+  
+Future<void> _searchLyrics() async {
+  final title = _titleController.text.trim();
+  final artist = _artistController.text.trim();
+
+  if (title.isEmpty || artist.isEmpty) {
+    _showMessage('Indica o título e o artista.');
+    return;
+  }
+
+  setState(() {
+    _isLoading = true;
+    _lyricsStatus = 'A procurar letras no LRCLIB...';
+  });
+
+  final headers = {
+    'User-Agent': 'KM Shorts/1.0 (https://github.com/kabanamaster2026-commits/Aplica-o-Android-para-criar-YouTube-Shorts-musicais)',
+  };
+
+  try {
+    final duration = _player.duration;
+    final parameters = <String, String>{
+      'track_name': title,
+      'artist_name': artist,
+    };
+
+    if (_albumName.trim().isNotEmpty) {
+      parameters['album_name'] = _albumName.trim();
+    }
+
+    if (duration != null && duration.inSeconds > 0) {
+      parameters['duration'] = duration.inSeconds.toString();
+    }
+
+    final url = Uri.https(
+      'lrclib.net',
+      '/api/get',
+      parameters,
+    );
+
+    var response = await http
+        .get(url, headers: headers)
+        .timeout(const Duration(seconds: 20));
+
+    Map<String, dynamic>? track;
+
+    if (response.statusCode == 200) {
+      track = jsonDecode(response.body) as Map<String, dynamic>;
+    } else if (response.statusCode == 404) {
+      // Segunda tentativa: pesquisa mais abrangente.
+      final searchUrl = Uri.https(
+        'lrclib.net',
+        '/api/search',
+        {'q': '$title $artist'},
+      );
+
+      final searchResponse = await http
+          .get(searchUrl, headers: headers)
+          .timeout(const Duration(seconds: 20));
+
+      if (searchResponse.statusCode == 200) {
+        final results = jsonDecode(searchResponse.body) as List;
+
+        final matching = results.where((item) {
+          final itemTitle =
+              (item['trackName'] ?? '').toString().trim().toLowerCase();
+          final itemArtist =
+              (item['artistName'] ?? '').toString().trim().toLowerCase();
+
+          if (itemTitle != title.toLowerCase() ||
+              itemArtist != artist.toLowerCase()) {
+            return false;
+          }
+
+          if (duration != null && duration.inSeconds > 0) {
+            final itemDuration =
+                (item['duration'] as num?)?.toDouble();
+
+            if (itemDuration != null &&
+                (itemDuration - duration.inSeconds).abs() > 2) {
+              return false;
+            }
+          }
+
+          return true;
+        }).toList();
+
+        if (matching.isNotEmpty) {
+          track = matching.first as Map<String, dynamic>;
+        }
+      }
+    }
+
+    if (track == null) {
+      if (mounted) {
+        setState(() {
+          _lyricsStatus =
+              'Não encontrei esta música. Confirma os dados ou envia a letra.';
+        });
+      }
+      return;
+    }
+
+    final synced = (track['syncedLyrics'] ?? '').toString().trim();
+    final plain = (track['plainLyrics'] ?? '').toString().trim();
+
+    if (synced.isNotEmpty) {
+      _lyricsController.text = synced;
+
+      if (mounted) {
+        setState(() {
+          _lyricsStatus = 'Letra sincronizada encontrada!';
+        });
+      }
+    } else if (plain.isNotEmpty) {
+      _lyricsController.text = plain;
+
+      if (mounted) {
+        setState(() {
+          _lyricsStatus =
+              'Letra encontrada, mas sem sincronização. Será necessário ajustar os tempos.';
+        });
+      }
+    } else {
+      if (mounted) {
+        setState(() {
+          _lyricsStatus =
+              'A música foi encontrada, mas não tem letra disponível.';
+        });
+      }
+    }
+  } catch (_) {
+    if (mounted) {
+      setState(() {
+        _lyricsStatus =
+            'Não foi possível contactar o LRCLIB. Tenta novamente.';
+      });
+    }
+  } finally {
+    if (mounted) {
+      setState(() => _isLoading = false);
+    }
+  }
+}
+
+
 
   Future<void> _pickImage() async {
     final result = await FilePicker.platform.pickFiles(
@@ -482,6 +676,31 @@ class _EditorScreenState extends State<EditorScreen> {
               label: 'Artista',
               icon: Icons.person_outline,
             ),
+
+            
+const SizedBox(height: 12),
+
+Text(
+  _lyricsStatus,
+  style: const TextStyle(
+    color: Color(0xFFCE91FF),
+    fontSize: 12,
+  ),
+),
+
+const SizedBox(height: 10),
+
+SizedBox(
+  width: double.infinity,
+  child: OutlinedButton.icon(
+    onPressed: _isLoading ? null : _searchLyrics,
+    icon: const Icon(Icons.search),
+    label: const Text('PROCURAR LETRA'),
+  ),
+),
+
+const SizedBox(height: 18),
+
 
             const SizedBox(height: 22),
 
