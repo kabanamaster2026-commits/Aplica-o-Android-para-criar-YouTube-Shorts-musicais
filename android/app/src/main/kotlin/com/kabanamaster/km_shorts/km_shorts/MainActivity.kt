@@ -35,12 +35,10 @@ class MainActivity : FlutterActivity() {
     private var renderDuration = 0.0
     private var renderFps = 30
 
-    private var renderWidth = 360
-    private var renderHeight = 640
+    private val renderWidth = 360
+    private val renderHeight = 640
 
-    override fun configureFlutterEngine(
-        flutterEngine: FlutterEngine
-    ) {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
         MethodChannel(
@@ -59,17 +57,10 @@ class MainActivity : FlutterActivity() {
                         return@setMethodCallHandler
                     }
 
-                    val dataJson =
-                        call.argument<String>("dataJson")
-
-                    val duration =
-                        call.argument<Double>("duration")
-
-                    val fps =
-                        call.argument<Int>("fps") ?: 30
-
-                    val outputPath =
-                        call.argument<String>("outputDir")
+                    val dataJson = call.argument<String>("dataJson")
+                    val duration = call.argument<Double>("duration")
+                    val fps = call.argument<Int>("fps") ?: 30
+                    val outputPath = call.argument<String>("outputDir")
 
                     if (
                         dataJson.isNullOrBlank() ||
@@ -154,23 +145,16 @@ class MainActivity : FlutterActivity() {
 
     private fun createRenderWebView(dataJson: String) {
         try {
-            val root = findViewById<ViewGroup>(
-                android.R.id.content
-            )
-
+            val root = findViewById<ViewGroup>(android.R.id.content)
             val webView = WebView(this)
 
             renderWebView = webView
 
             webView.setBackgroundColor(Color.rgb(11, 10, 16))
-
             webView.settings.javaScriptEnabled = true
             webView.settings.domStorageEnabled = true
 
-            webView.setLayerType(
-                View.LAYER_TYPE_SOFTWARE,
-                null
-            )
+            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
 
             webView.layoutParams = FrameLayout.LayoutParams(
                 renderWidth,
@@ -193,12 +177,7 @@ class MainActivity : FlutterActivity() {
                 )
             )
 
-            webView.layout(
-                0,
-                0,
-                renderWidth,
-                renderHeight
-            )
+            webView.layout(0, 0, renderWidth, renderHeight)
 
             webView.webViewClient = object : WebViewClient() {
 
@@ -217,14 +196,7 @@ class MainActivity : FlutterActivity() {
                         "window.kmSetData(JSON.parse(atob('$encoded'))); true;"
 
                     webView.evaluateJavascript(javascript) {
-                        mainHandler.postDelayed(
-                            {
-                                if (renderWebView === webView) {
-                                    captureNextFrame()
-                                }
-                            },
-                            1000
-                        )
+                        waitForDataReady(webView, 150)
                     }
                 }
             }
@@ -238,6 +210,42 @@ class MainActivity : FlutterActivity() {
                 "WEBVIEW_ERROR",
                 e.message ?: "Não foi possível preparar a preview."
             )
+        }
+    }
+
+    /*
+     * ESPERAR QUE A CAPA E OS DADOS ESTEJAM PRONTOS
+     * Verifica a cada 100 ms, até ao limite de 15 segundos.
+     */
+    private fun waitForDataReady(
+        webView: WebView,
+        attemptsLeft: Int
+    ) {
+        if (renderWebView !== webView) return
+
+        webView.evaluateJavascript(
+            "window.kmDataReady === true;"
+        ) { value ->
+
+            if (renderWebView !== webView) return@evaluateJavascript
+
+            if (value == "true") {
+                currentFrame = 0
+                captureNextFrame()
+                return@evaluateJavascript
+            }
+
+            if (attemptsLeft <= 0) {
+                finishWithError(
+                    "PREVIEW_TIMEOUT",
+                    "A pré-visualização não ficou pronta dentro de 15 segundos."
+                )
+                return@evaluateJavascript
+            }
+
+            mainHandler.postDelayed({
+                waitForDataReady(webView, attemptsLeft - 1)
+            }, 100)
         }
     }
 
@@ -268,11 +276,7 @@ class MainActivity : FlutterActivity() {
                     )
 
                     val canvas = Canvas(bitmap)
-
-                    canvas.drawColor(
-                        Color.rgb(11, 10, 16)
-                    )
-
+                    canvas.drawColor(Color.rgb(11, 10, 16))
                     canvas.scale(3f, 3f)
 
                     webView.draw(canvas)
@@ -356,11 +360,7 @@ class MainActivity : FlutterActivity() {
         val result = renderResult
         renderResult = null
 
-        result?.error(
-            code,
-            message,
-            null
-        )
+        result?.error(code, message, null)
     }
 
     private fun cancelFrameRendering() {
