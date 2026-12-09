@@ -3,7 +3,8 @@
 <html lang="pt-PT">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KM Shorts Preview</title>
 <style>
 :root {
   --c1:#ff4d6d;
@@ -12,21 +13,15 @@
   --bg:#0b0a10;
   --dim:rgba(255,255,255,.38);
 }
-* { box-sizing:border-box; margin:0; }
+* {box-sizing:border-box;margin:0}
 html,body {
-  width:100%;height:100%;
-  overflow:hidden;background:var(--bg);
-  color:white;
+  width:100%;height:100%;overflow:hidden;
+  background:var(--bg);color:white;
   font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;
 }
-.wrap {
-  width:100%;height:100%;
-  display:flex;align-items:center;justify-content:center;
-}
 .stage {
-  position:relative;overflow:hidden;
-  width:100%;height:100%;
-  container-type:inline-size;
+  position:relative;width:100%;height:100%;
+  overflow:hidden;container-type:inline-size;
   background:var(--bg);
 }
 .blob {
@@ -48,55 +43,40 @@ html,body {
   background:var(--c3);
   animation:f3 12s ease-in-out infinite alternate;
 }
-@keyframes f1 {
-  to {transform:translate(35cqw,30cqw) scale(1.2)}
-}
-@keyframes f2 {
-  to {transform:translate(-40cqw,-25cqw) scale(.85)}
-}
-@keyframes f3 {
-  to {transform:translate(40cqw,-30cqw) scale(1.3)}
-}
+@keyframes f1 {to{transform:translate(35cqw,30cqw) scale(1.2)}}
+@keyframes f2 {to{transform:translate(-40cqw,-25cqw) scale(.85)}}
+@keyframes f3 {to{transform:translate(40cqw,-30cqw) scale(1.3)}}
+
 .shade {
   position:absolute;inset:0;
-  background:linear-gradient(
-    180deg,rgba(0,0,0,.25),
-    rgba(0,0,0,.5) 50%,
-    rgba(0,0,0,.65)
-  );
+  background:linear-gradient(180deg,
+    rgba(0,0,0,.25),rgba(0,0,0,.5) 50%,rgba(0,0,0,.65));
 }
 .top {
   position:absolute;top:14cqw;left:6cqw;right:16cqw;
   display:flex;align-items:center;gap:5cqw;
   transition:transform .85s ease;
 }
-.stage.intro-done .top {
-  transform:translateY(-4cqw) scale(.92);
-  transform-origin:top left;
-}
 .disc {
-  flex:none;width:34cqw;height:34cqw;
-  border-radius:50%;position:relative;
-  background:conic-gradient(
-    from 30deg,var(--c1),var(--c3),var(--c2),var(--c1)
-  );
+  flex:none;width:34cqw;height:34cqw;border-radius:50%;
+  position:relative;
+  background:conic-gradient(from 30deg,var(--c1),var(--c3),var(--c2),var(--c1));
   box-shadow:0 3cqw 9cqw rgba(0,0,0,.5),
     0 0 0 1cqw rgba(255,255,255,.14);
-  animation:spin 16s linear infinite;
   overflow:hidden;display:grid;place-items:center;
+  animation:spin 16s linear infinite;
 }
 .disc img {
   position:absolute;inset:0;width:100%;height:100%;
   object-fit:cover;
 }
 .disc::after {
-  content:"";position:absolute;
-  width:5.5cqw;height:5.5cqw;border-radius:50%;
-  background:var(--bg);
+  content:"";position:absolute;width:5.5cqw;height:5.5cqw;
+  border-radius:50%;background:var(--bg);
   box-shadow:0 0 0 .8cqw rgba(255,255,255,.25);
 }
 @keyframes spin {to{transform:rotate(360deg)}}
-.paused .disc,.paused .blob {animation-play-state:paused}
+
 .meta {flex:1;min-width:0}
 h1 {
   font-size:9cqw;font-weight:800;
@@ -108,26 +88,19 @@ h1 {
   color:rgba(255,255,255,.75);
 }
 .bar {
-  margin-top:4cqw;height:.9cqw;
-  border-radius:1cqw;background:rgba(255,255,255,.2);
-  overflow:hidden;
+  margin-top:4cqw;height:.9cqw;border-radius:1cqw;
+  background:rgba(255,255,255,.2);overflow:hidden;
 }
-.bar i {
-  display:block;height:100%;width:0;background:white;
-}
+.bar i {display:block;height:100%;width:0;background:white}
+
 .lyr {
   position:absolute;left:0;right:0;
   top:58cqw;bottom:42cqw;overflow:hidden;
   opacity:0;transform:translateY(5cqw);
   transition:opacity .85s ease,transform .85s ease;
-  -webkit-mask-image:linear-gradient(
-    transparent,#000 14%,#000 82%,transparent
-  );
-  mask-image:linear-gradient(
-    transparent,#000 14%,#000 82%,transparent
-  );
+  -webkit-mask-image:linear-gradient(transparent,#000 14%,#000 82%,transparent);
+  mask-image:linear-gradient(transparent,#000 14%,#000 82%,transparent);
 }
-.lyr.visible {opacity:1;transform:translateY(0)}
 .lines {
   padding:0 16cqw 0 6cqw;
   transition:transform .6s cubic-bezier(.3,.7,.2,1);
@@ -141,9 +114,9 @@ h1 {
 }
 .l.on {color:white;transform:scale(1)}
 .l.past {color:rgba(255,255,255,.2)}
+
 .ghost {
-  position:absolute;inset:0;
-  pointer-events:none;opacity:.55;
+  position:absolute;inset:0;pointer-events:none;opacity:.55;
 }
 .ghost.off {display:none}
 .ghost i {
@@ -162,10 +135,24 @@ h1 {
   left:4cqw;right:18cqw;bottom:5cqw;
   height:34cqw;border-radius:3cqw;
 }
+
+/* Abertura: capa e identificação primeiro */
+.stage.paused .disc,
+.stage.paused .blob {animation-play-state:paused}
+.stage:not(.intro-done) .disc,
+.stage:not(.intro-done) .blob {animation-play-state:paused}
+.stage.intro-done .disc,
+.stage.intro-done .blob {animation-play-state:running}
+.stage.intro-done .lyr {
+  opacity:1;transform:translateY(0);
+}
+.stage.intro-done .top {
+  transform:translateY(-4cqw) scale(.92);
+  transform-origin:top left;
+}
 </style>
 </head>
 <body>
-<div class="wrap">
 <main class="stage paused" id="stage">
   <div class="blob b1"></div>
   <div class="blob b2"></div>
@@ -191,104 +178,136 @@ h1 {
     <i class="g-bot"></i>
   </div>
 </main>
-</div>
 
 <script>
-var L=[],END=1,t=0,idx=-1;
+var L=[];
+var END=1;
+var t=0;
+var playing=false;
+var idx=-1;
+var INTRO=1;
 var $=function(id){return document.getElementById(id)};
-var lines=$("lines"),stage=$("stage");
+var lines=$("lines");
+var stage=$("stage");
 
-function renderLines(){
+function renderLines() {
   lines.innerHTML="";
-  L.forEach(function(x){
+  L.forEach(function(x) {
     var d=document.createElement("div");
     d.className="l";
     d.textContent=x.text;
     lines.appendChild(d);
   });
-  idx=-1;show();
+  idx=-1;
+  show();
 }
 
-function show(){
+function show() {
   var n=-1;
-  for(var i=0;i<L.length;i++){
-    if(t>=Number(L[i].time))n=i;
+  for(var i=0;i<L.length;i++) {
+    if(t>=Number(L[i].time)) n=i;
   }
-  if(n!==idx){
+
+  if(n!==idx) {
     idx=n;
-    [].forEach.call(lines.children,function(el,k){
+    [].forEach.call(lines.children,function(el,k) {
       el.className="l"+(k===n?" on":k<n?" past":"");
     });
-    if(n>=0){
+
+    if(n>=0) {
       var el=lines.children[n];
       var h=$("lyr").clientHeight;
       lines.style.transform="translateY("+
         (h*.3-el.offsetTop-el.offsetHeight/2)+"px)";
     }
   }
-  $("prog").style.width=Math.min(100,t/Math.max(END,1)*100)+"%";
-  $("lyr").classList.toggle("visible",t>=1&&L.length>0);
-  stage.classList.toggle("intro-done",t>=1);
+
+  $("prog").style.width=
+    Math.min(100,t/Math.max(END,1)*100)+"%";
+
+  stage.classList.toggle("intro-done",t>=INTRO);
 }
 
-window.kmSetData=function(data){
+function setCover(dataUrl) {
+  $("disc").innerHTML="";
+  if(!dataUrl) return;
+
+  var im=new Image();
+  im.onload=function() {
+    var c=document.createElement("canvas");
+    c.width=c.height=40;
+    var g=c.getContext("2d");
+    g.drawImage(im,0,0,40,40);
+    var d=g.getImageData(0,0,40,40).data;
+    var m={};
+
+    for(var i=0;i<d.length;i+=4) {
+      var r=d[i],gg=d[i+1],b=d[i+2];
+      var mx=Math.max(r,gg,b),mn=Math.min(r,gg,b);
+      if(mx-mn<40||mx<60) continue;
+      var k=(r>>5)+","+(gg>>5)+","+(b>>5);
+      m[k]=m[k]||{n:0,r:0,g:0,b:0};
+      m[k].n++;m[k].r+=r;m[k].g+=gg;m[k].b+=b;
+    }
+
+    var a=Object.keys(m).map(function(k) {
+      var o=m[k];
+      return {n:o.n,c:[o.r/o.n,o.g/o.n,o.b/o.n].map(Math.round)};
+    }).sort(function(x,y){return y.n-x.n});
+
+    var out=[];
+    a.forEach(function(o) {
+      if(out.length<3&&out.every(function(p) {
+        return Math.abs(p[0]-o.c[0])+
+          Math.abs(p[1]-o.c[1])+Math.abs(p[2]-o.c[2])>120;
+      })) out.push(o.c);
+    });
+
+    while(out.length<3) out.push(out[0]||[123,47,247]);
+
+    ["--c1","--c2","--c3"].forEach(function(k,j) {
+      document.documentElement.style.setProperty(
+        k,"rgb("+out[j].join(",")+")"
+      );
+    });
+
+    $("disc").appendChild(im);
+  };
+  im.src=dataUrl;
+}
+
+/* Recebe os dados enviados pela aplicação Flutter */
+window.kmSetData=function(data) {
   $("songTitle").textContent=data.title||"Título da música";
   $("songArtist").textContent=data.artist||"Nome do artista";
   L=Array.isArray(data.lyrics)?data.lyrics:[];
   END=Math.max(1,Number(data.segmentDuration)||1);
-
-  if(data.cover){
-    var im=new Image();
-    im.onload=function(){
-      var c=document.createElement("canvas");
-      c.width=c.height=40;
-      var g=c.getContext("2d");
-      g.drawImage(im,0,0,40,40);
-      var d=g.getImageData(0,0,40,40).data,m={};
-      for(var i=0;i<d.length;i+=4){
-        var r=d[i],gg=d[i+1],b=d[i+2];
-        var mx=Math.max(r,gg,b),mn=Math.min(r,gg,b);
-        if(mx-mn<40||mx<60)continue;
-        var k=(r>>5)+","+(gg>>5)+","+(b>>5);
-        m[k]=m[k]||{n:0,r:0,g:0,b:0};
-        m[k].n++;m[k].r+=r;m[k].g+=gg;m[k].b+=b;
-      }
-      var a=Object.keys(m).map(function(k){
-        var o=m[k];
-        return {n:o.n,c:[o.r/o.n,o.g/o.n,o.b/o.n].map(Math.round)};
-      }).sort(function(x,y){return y.n-x.n});
-      var out=[];
-      a.forEach(function(o){
-        if(out.length<3&&out.every(function(p){
-          return Math.abs(p[0]-o.c[0])+Math.abs(p[1]-o.c[1])+
-            Math.abs(p[2]-o.c[2])>120;
-        }))out.push(o.c);
-      });
-      while(out.length<3)out.push(out[0]||[123,47,247]);
-      ["--c1","--c2","--c3"].forEach(function(k,j){
-        document.documentElement.style.setProperty(
-          k,"rgb("+out[j].join(",")+")"
-        );
-      });
-      $("disc").innerHTML="";
-      $("disc").appendChild(im);
-    };
-    im.src=data.cover;
-  }else{
-    $("disc").innerHTML="";
-  }
+  INTRO=Math.max(0,Number(data.introDuration)||1);
+  setCover(data.cover||"");
   renderLines();
 };
 
-window.kmSetPlayback=function(seconds,playing){
+/* Recebe a posição real da música e o estado de reprodução */
+window.kmSetPlayback=function(seconds,isPlaying) {
   t=Math.max(0,Number(seconds)||0);
+  playing=!!isPlaying;
   stage.classList.toggle("paused",!playing);
   show();
 };
 
-window.kmToggleGhost=function(){
+window.kmToggleGhost=function() {
   $("ghost").classList.toggle("off");
 };
+
+/* Permite reiniciar a animação antes de uma nova preview */
+window.kmReset=function() {
+  t=0;
+  idx=-1;
+  lines.style.transform="translateY(0)";
+  stage.classList.remove("intro-done");
+  show();
+};
+
 </script>
 </body>
 </html>
