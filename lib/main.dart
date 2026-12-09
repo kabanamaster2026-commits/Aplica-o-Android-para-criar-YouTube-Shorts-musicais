@@ -1,13 +1,18 @@
+
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:http/http.dart' as http;
+import 'package:webview_flutter/webview_flutter.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const KMShortsApp());
 }
 
@@ -42,75 +47,176 @@ class EditorScreen extends StatefulWidget {
 
 class _EditorScreenState extends State<EditorScreen> {
   final AudioPlayer player = AudioPlayer();
+  final ImagePicker imagePicker = ImagePicker();
 
   final titleController = TextEditingController();
   final artistController = TextEditingController();
   final lyricsController = TextEditingController();
 
+  late final WebViewController webController;
+
+  StreamSubscription<Duration>? positionSubscription;
+  StreamSubscription<PlayerState>? playerStateSubscription;
+
   String? audioPath;
   String? imagePath;
+  String? imageData;
 
   String audioName = 'Escolhe uma música';
   String albumName = '';
+
   String lyricsStatus = 'Ainda não foi pesquisada nenhuma letra.';
+
+  double segmentStart = 0;
+  double segmentEnd = 1;
+
+  double currentPosition = 0;
 
   bool isPlaying = false;
   bool isLoading = false;
+  bool webReady = false;
+  bool hasSyncedLyrics = false;
 
-  Future<void> pickAudio() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.audio,
-      allowMultiple: false,
+  static const Color accent = Color(0xFFCE91FF);
+
+  @override
+  void initState() {
+    super.initState();
+
+    webController = WebViewController();
+
+    _initializeWebView();
+
+    positionSubscription = player.positionStream.listen(
+      _onPositionChanged,
     );
 
-    if (result == null || result.files.single.path == null) return;
+    playerStateSubscription = player.playerStateStream.listen(
+      (state) {
+        if (!mounted) return;
 
-    final path = result.files.single.path!;
-    final file = File(path);
+        setState(() {
+          isPlaying = state.playing;
+        });
 
-    String? title;
-    String? artist;
-    String? album;
+        _syncPlayback();
+      },
+    );
 
+    lyricsController.addListener(_syncPreview);
+    titleController.addListener(_syncPreview);
+    artistController.addListener(_syncPreview);
+  }
+
+  Future<void> _initializeWebView() async {
     try {
-      final metadata = readMetadata(file, getImage: false);
-      title = metadata.title?.trim();
-      artist = metadata.artist?.trim();
-      album = metadata.album?.trim();
-    } catch (_) {}
+      await webController.setJavaScriptMode(
+        JavaScriptMode.unrestricted,
+      );
 
-    setState(() {
-      audioPath = path;
-      audioName = result.files.single.name;
+      await webController.setBackgroundColor(
+        const Color(0xFF0B0A10),
+      );
 
-      titleController.text =
-          title?.isNotEmpty == true
-              ? title!
-              : result.files.single.name.replaceAll(
-                  RegExp(r'\.[^.]+$'),
-                  '',
-                );
+      await webController.setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (url) {
+            webReady = true;
+            _syncPreview();
+            _syncPlayback();
+          },
+        ),
+      );
 
-      artistController.text = artist ?? '';
-      albumName = album ?? '';
-      lyricsController.clear();
-      lyricsStatus = 'A preparar pesquisa da letra...';
-      isLoading = true;
-    });
+      await webController.loadFlutterAsset(
+        'assets/shorts_preview.html',
+      );
+    } catch (e) {
+      if (mounted) {
+        showMessage('Não foi possível carregar a preview: $e');
+      }
+    }
+  }
 
+  // IMPORTAR MÚSICA
+
+  Future<void> pickAudio() async {
     try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.audio,
+        allowMultiple: false,
+      );
+
+      if (result == null || result.files.single.path == null) {
+        return;
+      }
+
+      final path = result.files.single.path!;
+      final file = File(path);
+
+      String? title;
+      String? artist;
+      String? album;
+
+      try {
+        final metadata = readMetadata(
+          file,
+          getImage: false,
+        );
+
+        title = metadata.title?.trim();
+        artist = metadata.artist?.trim();
+        album = metadata.album?.trim();
+      } catch (_) {}
+
+      await player.stop();
+
+      setState(() {
+        audioPath = path;
+        audioName = result.files.single.name;
+
+        titleController.text =
+            title?.isNotEmpty == true
+                ? title!
+                : result.files.single.name.replaceAll(
+                    RegExp(r'\.[^.]+$'),
+                    '',
+                  );
+
+        artistController.text = artist ?? '';
+        albumName = album ?? '';
+
+        segmentStart = 0;
+        segmentEnd = 1;
+        currentPosition = 0;
+
+        lyricsController.clear();
+        hasSyncedLyrics = false;
+
+        lyricsStatus = 'A preparar pesquisa da letra...';
+        isLoading = true;
+      });
+
       await player.setFilePath(path);
-      await player.pause();
+
+      final duration = player.duration?.inSeconds.toDouble() ?? 1;
 
       if (!mounted) return;
 
       setState(() {
-        isPlaying = false;
+        segmentStart = 0;
+        segmentEnd = duration > 0 ? duration : 1;
+        currentPosition = 0;
         isLoading = false;
       });
 
-      if (titleController.text.isNotEmpty &&
-          artistController.text.isNotEmpty) {
+      await player.pause();
+      await player.seek(Duration.zero);
+
+      _syncPreview();
+
+      if (titleController.text.trim().isNotEmpty &&
+          artistController.text.trim().isNotEmpty) {
         await searchLyrics();
       } else {
         setState(() {
@@ -118,15 +224,55 @@ class _EditorScreenState extends State<EditorScreen> {
               'Confirma o título e o artista para pesquisar a letra.';
         });
       }
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
 
       setState(() {
         isLoading = false;
         lyricsStatus = 'Não foi possível abrir o ficheiro de áudio.';
       });
+
+      showMessage('Erro ao importar a música.');
     }
   }
+
+  // IMPORTAR CAPA
+
+  Future<void> pickImage() async {
+    try {
+      final XFile? image = await imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 95,
+      );
+
+      if (image == null) return;
+
+      final file = File(image.path);
+      final bytes = await file.readAsBytes();
+
+      final extension = image.path.toLowerCase();
+
+      String mimeType = 'image/jpeg';
+
+      if (extension.endsWith('.png')) {
+        mimeType = 'image/png';
+      } else if (extension.endsWith('.webp')) {
+        mimeType = 'image/webp';
+      }
+
+      setState(() {
+        imagePath = image.path;
+        imageData =
+            'data:$mimeType;base64,${base64Encode(bytes)}';
+      });
+
+      _syncPreview();
+    } catch (e) {
+      showMessage('Não foi possível abrir a galeria.');
+    }
+  }
+
+  // PESQUISAR LETRAS NO LRCLIB
 
   Future<void> searchLyrics() async {
     final title = titleController.text.trim();
@@ -189,14 +335,8 @@ class _EditorScreenState extends State<EditorScreen> {
         if (searchResponse.statusCode == 200) {
           final results = jsonDecode(searchResponse.body) as List;
 
-          for (final item in results) {
-            if (item['trackName'].toString().toLowerCase() ==
-                    title.toLowerCase() &&
-                item['artistName'].toString().toLowerCase() ==
-                    artist.toLowerCase()) {
-              track = item as Map<String, dynamic>;
-              break;
-            }
+          if (results.isNotEmpty) {
+            track = results.first as Map<String, dynamic>;
           }
         }
       }
@@ -204,7 +344,7 @@ class _EditorScreenState extends State<EditorScreen> {
       if (track == null) {
         setState(() {
           lyricsStatus =
-              'Não encontrei a letra. Confirma os dados ou coloca a letra manualmente.';
+              'Não encontrei a letra. Podes importá-la ou editá-la manualmente.';
         });
         return;
       }
@@ -217,25 +357,33 @@ class _EditorScreenState extends State<EditorScreen> {
 
       if (synced.isNotEmpty) {
         lyricsController.text = synced;
+
         setState(() {
+          hasSyncedLyrics = true;
           lyricsStatus = 'Letra sincronizada encontrada!';
         });
       } else if (plain.isNotEmpty) {
         lyricsController.text = plain;
+
         setState(() {
+          hasSyncedLyrics = false;
           lyricsStatus =
-              'Letra encontrada sem sincronização.';
+              'Letra encontrada sem tempos. A sincronização terá de ser ajustada.';
         });
       } else {
         setState(() {
           lyricsStatus = 'A música não tem letra disponível.';
         });
       }
-    } catch (_) {
-      setState(() {
-        lyricsStatus =
-            'Erro ao contactar LRCLIB. Tenta novamente.';
-      });
+
+      _syncPreview();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          lyricsStatus =
+              'Erro ao contactar LRCLIB. Tenta novamente.';
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -245,18 +393,188 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<void> pickImage() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.image,
-      allowMultiple: false,
+  // IMPORTAR FICHEIRO LRC OU TXT
+
+  Future<void> importLyrics() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['lrc', 'txt'],
+        allowMultiple: false,
+      );
+
+      if (result == null || result.files.single.path == null) {
+        return;
+      }
+
+      final content = await File(
+        result.files.single.path!,
+      ).readAsString();
+
+      lyricsController.text = content;
+
+      setState(() {
+        hasSyncedLyrics = _containsTimestamps(content);
+
+        lyricsStatus = hasSyncedLyrics
+            ? 'Ficheiro LRC importado com tempos.'
+            : 'Ficheiro TXT importado. Os tempos terão de ser ajustados.';
+      });
+
+      _syncPreview();
+    } catch (e) {
+      showMessage('Não foi possível importar as letras.');
+    }
+  }
+
+  bool _containsTimestamps(String text) {
+    return RegExp(
+      r'\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]',
+    ).hasMatch(text);
+  }
+
+  // CONVERTER LETRAS PARA TEMPOS
+
+  List<Map<String, dynamic>> _parseLyrics() {
+    final raw = lyricsController.text.trim();
+
+    if (raw.isEmpty) return [];
+
+    final timestampPattern = RegExp(
+      r'\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]',
     );
 
-    if (result == null || result.files.single.path == null) return;
+    final result = <Map<String, dynamic>>[];
+
+    for (final line in raw.split('\n')) {
+      final matches = timestampPattern.allMatches(line).toList();
+
+      if (matches.isNotEmpty) {
+        final text = line.replaceAll(
+          timestampPattern,
+          '',
+        ).trim();
+
+        if (text.isEmpty) continue;
+
+        for (final match in matches) {
+          final minutes = int.parse(match.group(1)!);
+          final seconds = int.parse(match.group(2)!);
+
+          final fraction = (match.group(3) ?? '0')
+              .padRight(3, '0')
+              .substring(0, 3);
+
+          final milliseconds = int.parse(fraction);
+
+          final absoluteTime =
+              minutes * 60 +
+              seconds +
+              milliseconds / 1000;
+
+          final relativeTime = absoluteTime - segmentStart;
+
+          if (relativeTime >= 0 &&
+              relativeTime <= segmentEnd - segmentStart) {
+            result.add({
+              'time': relativeTime,
+              'text': text,
+            });
+          }
+        }
+      }
+    }
+
+    result.sort(
+      (a, b) => (a['time'] as double)
+          .compareTo(b['time'] as double),
+    );
+
+    // Letras sem timestamps: distribuir provisoriamente.
+    // Estes tempos são aproximados, não sincronização original.
+    if (result.isEmpty && !_containsTimestamps(raw)) {
+      final plainLines = raw
+          .split('\n')
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty)
+          .toList();
+
+      if (plainLines.isNotEmpty) {
+        final duration = segmentEnd - segmentStart;
+        final interval = duration / plainLines.length;
+
+        for (int i = 0; i < plainLines.length; i++) {
+          result.add({
+            'time': i * interval,
+            'text': plainLines[i],
+          });
+        }
+      }
+    }
+
+    return result;
+  }
+
+  // ATUALIZAR HTML COM OS DADOS DA MÚSICA
+
+  Future<void> _syncPreview() async {
+    if (!webReady) return;
+
+    try {
+      final duration = (segmentEnd - segmentStart)
+          .clamp(0.1, 86400.0);
+
+      final data = {
+        'title': titleController.text.trim(),
+        'artist': artistController.text.trim(),
+        'cover': imageData ?? '',
+        'segmentDuration': duration,
+        'introDuration': 2.2,
+        'lyrics': _parseLyrics(),
+      };
+
+      await webController.runJavaScript(
+        'window.kmSetData(${jsonEncode(data)});',
+      );
+    } catch (_) {}
+  }
+
+  // SINCRONIZAR POSIÇÃO DA MÚSICA COM A PREVIEW
+
+  Future<void> _syncPlayback() async {
+    if (!webReady) return;
+
+    final elapsed = (currentPosition - segmentStart)
+        .clamp(0.0, (segmentEnd - segmentStart).clamp(0.1, 86400.0));
+
+    try {
+      await webController.runJavaScript(
+        'window.kmSetPlayback($elapsed, $isPlaying);',
+      );
+    } catch (_) {}
+  }
+
+  void _onPositionChanged(Duration position) {
+    final seconds = position.inMilliseconds / 1000;
+
+    if (player.playing && seconds >= segmentEnd) {
+      player.pause();
+      player.seek(
+        Duration(milliseconds: (segmentStart * 1000).round()),
+      );
+      return;
+    }
+
+    if (!mounted) return;
 
     setState(() {
-      imagePath = result.files.single.path!;
+      currentPosition = seconds;
     });
+
+    _syncPlayback();
   }
+
+  // REPRODUÇÃO
 
   Future<void> togglePlayback() async {
     if (audioPath == null) {
@@ -268,50 +586,140 @@ class _EditorScreenState extends State<EditorScreen> {
       if (player.playing) {
         await player.pause();
       } else {
-        if (player.processingState == ProcessingState.completed) {
-          await player.seek(Duration.zero);
+        final current = player.position.inMilliseconds / 1000;
+
+        if (current < segmentStart || current >= segmentEnd) {
+          await player.seek(
+            Duration(
+              milliseconds: (segmentStart * 1000).round(),
+            ),
+          );
         }
 
-        await player.play();
+        unawaited(player.play());
       }
-
-      if (mounted) {
-        setState(() {
-          isPlaying = player.playing;
-        });
-      }
-    } catch (_) {
+    } catch (e) {
       showMessage('Erro ao reproduzir a música.');
     }
   }
 
+  // DEFINIR EXCERTO
+
+  void _changeSegment(RangeValues values) {
+    setState(() {
+      segmentStart = values.start;
+      segmentEnd = values.end;
+    });
+
+    _syncPreview();
+  }
+
+  Future<void> _finishSegmentAdjustment() async {
+    await player.pause();
+
+    await player.seek(
+      Duration(
+        milliseconds: (segmentStart * 1000).round(),
+      ),
+    );
+
+    if (mounted) {
+      setState(() {
+        currentPosition = segmentStart;
+      });
+    }
+
+    _syncPlayback();
+  }
+
+  // CONTROLOS DA PREVIEW
+
+  Future<void> toggleGhost() async {
+    if (!webReady) return;
+
+    try {
+      await webController.runJavaScript(
+        'window.kmToggleGhost();',
+      );
+    } catch (_) {}
+  }
+
   void showMessage(String message) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
     );
   }
 
-  String formatDuration(Duration? duration) {
-    if (duration == null) return '00:00';
-
-    final minutes = duration.inMinutes;
-    final seconds = duration.inSeconds % 60;
+  String formatSeconds(double seconds) {
+    final value = seconds.floor();
+    final minutes = value ~/ 60;
+    final remaining = value % 60;
 
     return '${minutes.toString().padLeft(2, '0')}:'
-        '${seconds.toString().padLeft(2, '0')}';
+        '${remaining.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> clearProject() async {
+    await player.stop();
+
+    setState(() {
+      audioPath = null;
+      imagePath = null;
+      imageData = null;
+      audioName = 'Escolhe uma música';
+      albumName = '';
+
+      segmentStart = 0;
+      segmentEnd = 1;
+      currentPosition = 0;
+
+      isPlaying = false;
+      hasSyncedLyrics = false;
+
+      titleController.clear();
+      artistController.clear();
+      lyricsController.clear();
+
+      lyricsStatus = 'Ainda não foi pesquisada nenhuma letra.';
+    });
+
+    await _syncPreview();
   }
 
   @override
   void dispose() {
+    positionSubscription?.cancel();
+    playerStateSubscription?.cancel();
+
     player.dispose();
+
+    titleController.removeListener(_syncPreview);
+    artistController.removeListener(_syncPreview);
+    lyricsController.removeListener(_syncPreview);
+
     titleController.dispose();
     artistController.dispose();
     lyricsController.dispose();
+
     super.dispose();
   }
 
+  // INTERFACE
+
   @override
   Widget build(BuildContext context) {
+    final duration = player.duration?.inSeconds.toDouble() ?? 1;
+
+    final maxDuration = duration > 0 ? duration : 1.0;
+
+    final safeStart = segmentStart.clamp(0.0, maxDuration);
+    final safeEnd = segmentEnd.clamp(
+      safeStart + 0.01,
+      maxDuration,
+    );
+
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -319,28 +727,14 @@ class _EditorScreenState extends State<EditorScreen> {
           style: TextStyle(
             fontWeight: FontWeight.w900,
             letterSpacing: 2,
-            color: Color(0xFFCE91FF),
+            color: accent,
           ),
         ),
         actions: [
           IconButton(
+            onPressed: clearProject,
             icon: const Icon(Icons.refresh),
             tooltip: 'Limpar projeto',
-            onPressed: () async {
-              await player.stop();
-
-              setState(() {
-                audioPath = null;
-                imagePath = null;
-                audioName = 'Escolhe uma música';
-                isPlaying = false;
-                titleController.clear();
-                artistController.clear();
-                lyricsController.clear();
-                lyricsStatus =
-                    'Ainda não foi pesquisada nenhuma letra.';
-              });
-            },
           ),
         ],
       ),
@@ -353,155 +747,77 @@ class _EditorScreenState extends State<EditorScreen> {
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 letterSpacing: 2,
-                color: Color(0xFFCE91FF),
+                color: accent,
               ),
             ),
 
-            const SizedBox(height: 18),
+            const SizedBox(height: 8),
+
+            const Text(
+              'Prepara a música, sincroniza as letras e ajusta o vídeo antes de exportar.',
+              style: TextStyle(color: Colors.white60),
+            ),
+
+            const SizedBox(height: 20),
+
+            // PREVIEW HTML REAL
 
             Center(
-              child: AspectRatio(
-                aspectRatio: 9 / 16,
-                child: Container(
-                  constraints: const BoxConstraints(
-                    maxWidth: 310,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF17151F),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: const Color(0xFF55406B),
-                    ),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (imagePath != null)
-                        Image.file(
-                          File(imagePath!),
-                          fit: BoxFit.cover,
-                        )
-                      else
-                        const DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                Color(0xFF302044),
-                                Color(0xFF11111A),
-                                Color(0xFF08080C),
-                              ],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                          ),
-                          child: Center(
-                            child: Icon(
-                              Icons.music_note_rounded,
-                              size: 100,
-                              color: Color(0xFFB36BFF),
-                            ),
-                          ),
-                        ),
-
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black87,
-                            ],
-                          ),
-                        ),
-                      ),
-
-                      Positioned(
-                        left: 18,
-                        right: 18,
-                        bottom: 35,
-                        child: Column(
-                          children: [
-                            Text(
-                              titleController.text.isEmpty
-                                  ? 'Título da música'
-                                  : titleController.text,
-                              textAlign: TextAlign.center,
-                              maxLines: 2,
-                              style: const TextStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-
-                            const SizedBox(height: 5),
-
-                            Text(
-                              artistController.text.isEmpty
-                                  ? 'Nome do artista'
-                                  : artistController.text,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                              ),
-                            ),
-
-                            const SizedBox(height: 25),
-
-                            Text(
-                              lyricsController.text.isEmpty
-                                  ? 'As tuas letras aparecem aqui'
-                                  : lyricsController.text
-                                      .split('\n')
-                                      .where(
-                                        (line) =>
-                                            line.trim().isNotEmpty,
-                                      )
-                                      .take(3)
-                                      .join('\n'),
-                              textAlign: TextAlign.center,
-                              maxLines: 3,
-                              style: const TextStyle(
-                                fontSize: 17,
-                                height: 1.5,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-
-                            const SizedBox(height: 20),
-
-                            const Text(
-                              'KM SHORTS',
-                              style: TextStyle(
-                                letterSpacing: 4,
-                                fontSize: 10,
-                                color: Color(0xFFCE91FF),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+              child: Container(
+                width: 320,
+                height: 568,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B0A10),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: const Color(0xFF55406B),
                   ),
                 ),
+                child: webReady
+                    ? WebViewWidget(
+                        controller: webController,
+                      )
+                    : const Center(
+                        child: CircularProgressIndicator(
+                          color: accent,
+                        ),
+                      ),
               ),
             ),
 
-            const SizedBox(height: 22),
+            const SizedBox(height: 12),
+
+            OutlinedButton.icon(
+              onPressed: toggleGhost,
+              icon: const Icon(Icons.crop_free),
+              label: const Text('Mostrar / ocultar zonas do YouTube'),
+            ),
+
+            const SizedBox(height: 24),
+
+            // IMPORTAÇÃO
+
+            const Text(
+              '1. IMPORTAR CONTEÚDOS',
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 12),
 
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: pickAudio,
+                    onPressed: isLoading ? null : pickAudio,
                     icon: const Icon(Icons.audio_file),
                     label: const Text('MÚSICA'),
                   ),
                 ),
-
                 const SizedBox(width: 10),
-
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: pickImage,
@@ -512,128 +828,39 @@ class _EditorScreenState extends State<EditorScreen> {
               ],
             ),
 
-            const SizedBox(height: 18),
+            const SizedBox(height: 8),
 
-            Card(
-              color: const Color(0xFF17151F),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
-                    const Text(
-                      'REPRODUÇÃO',
-                      style: TextStyle(
-                        color: Color(0xFFCE91FF),
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    Text(
-                      audioName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-
-                    Row(
-                      children: [
-                        IconButton.filled(
-                          onPressed:
-                              isLoading ? null : togglePlayback,
-                          icon: Icon(
-                            isPlaying
-                                ? Icons.pause
-                                : Icons.play_arrow,
-                          ),
-                        ),
-
-                        Expanded(
-                          child: StreamBuilder<Duration?>(
-                            stream: player.durationStream,
-                            builder: (context, snapshot) {
-                              final duration =
-                                  snapshot.data ?? Duration.zero;
-
-                              return StreamBuilder<Duration>(
-                                stream: player.positionStream,
-                                builder: (context, positionSnapshot) {
-                                  final position =
-                                      positionSnapshot.data ??
-                                          Duration.zero;
-
-                                  final max = duration
-                                      .inMilliseconds
-                                      .toDouble();
-
-                                  final value = max <= 0
-                                      ? 0.0
-                                      : position
-                                          .inMilliseconds
-                                          .toDouble()
-                                          .clamp(0.0, max);
-
-                                  return Column(
-                                    children: [
-                                      Slider(
-                                        value: value,
-                                        max: max <= 0 ? 1 : max,
-                                        onChanged: max <= 0
-                                            ? null
-                                            : (v) {
-                                                player.seek(
-                                                  Duration(
-                                                    milliseconds:
-                                                        v.round(),
-                                                  ),
-                                                );
-                                              },
-                                      ),
-
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment
-                                                .spaceBetween,
-                                        children: [
-                                          Text(
-                                            formatDuration(position),
-                                          ),
-                                          Text(
-                                            formatDuration(duration),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  );
-                                },
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+            Text(
+              audioName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70),
             ),
 
-            const SizedBox(height: 22),
+            if (imagePath != null)
+              const Text(
+                'Capa carregada.',
+                style: TextStyle(color: Colors.greenAccent),
+              ),
+
+            const SizedBox(height: 24),
+
+            // DADOS DA MÚSICA
 
             const Text(
-              'DETALHES DA MÚSICA',
+              '2. DETALHES DA MÚSICA',
               style: TextStyle(
-                color: Color(0xFFCE91FF),
+                color: accent,
                 fontWeight: FontWeight.bold,
               ),
             ),
 
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
 
             TextField(
               controller: titleController,
-              onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
-                labelText: 'Título',
+                labelText: 'Título da música',
                 filled: true,
               ),
             ),
@@ -642,20 +869,29 @@ class _EditorScreenState extends State<EditorScreen> {
 
             TextField(
               controller: artistController,
-              onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 labelText: 'Artista',
                 filled: true,
               ),
             ),
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 24),
+
+            // LETRAS
+
+            const Text(
+              '3. LETRAS DA MÚSICA',
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 10),
 
             Text(
               lyricsStatus,
-              style: const TextStyle(
-                color: Color(0xFFCE91FF),
-              ),
+              style: const TextStyle(color: Colors.white70),
             ),
 
             const SizedBox(height: 10),
@@ -663,48 +899,182 @@ class _EditorScreenState extends State<EditorScreen> {
             OutlinedButton.icon(
               onPressed: isLoading ? null : searchLyrics,
               icon: const Icon(Icons.search),
-              label: const Text('PROCURAR LETRA'),
+              label: const Text('PROCURAR LETRA NO LRCLIB'),
             ),
 
-            const SizedBox(height: 22),
+            OutlinedButton.icon(
+              onPressed: importLyrics,
+              icon: const Icon(Icons.file_open),
+              label: const Text('IMPORTAR LRC / TXT'),
+            ),
+
+            TextField(
+              controller: lyricsController,
+              minLines: 7,
+              maxLines: 14,
+              decoration: const InputDecoration(
+                hintText:
+                    'Coloca aqui as letras. Para sincronização automática, utiliza formato LRC.',
+                filled: true,
+                alignLabelWithHint: true,
+              ),
+            ),
+
+            const SizedBox(height: 8),
+
+            Text(
+              hasSyncedLyrics
+                  ? 'As letras contêm marcações de tempo.'
+                  : 'As letras não têm marcações de tempo confirmadas.',
+              style: TextStyle(
+                color: hasSyncedLyrics
+                    ? Colors.greenAccent
+                    : Colors.orangeAccent,
+                fontSize: 12,
+              ),
+            ),
+
+            const SizedBox(height: 24),
+
+            // SELEÇÃO DO EXCERTO
 
             const Text(
-              'LETRAS DA MÚSICA',
+              '4. ESCOLHER EXCERTO DA MÚSICA',
               style: TextStyle(
-                color: Color(0xFFCE91FF),
+                color: accent,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            Text(
+              'Início: ${formatSeconds(segmentStart)}     '
+              'Fim: ${formatSeconds(segmentEnd)}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+
+            if (audioPath != null && maxDuration > 1)
+              RangeSlider(
+                values: RangeValues(
+                  safeStart,
+                  safeEnd,
+                ),
+                min: 0,
+                max: maxDuration,
+                onChanged: (values) {
+                  if (values.end - values.start < 1) return;
+                  _changeSegment(values);
+                },
+                onChangeEnd: (_) {
+                  _finishSegmentAdjustment();
+                },
+              ),
+
+            Text(
+              'Duração do excerto: ${formatSeconds(segmentEnd - segmentStart)}',
+              style: const TextStyle(color: Colors.white60),
+            ),
+
+            const SizedBox(height: 16),
+
+            // REPRODUÇÃO E POSIÇÃO
+
+            const Text(
+              '5. OUVIR E VERIFICAR',
+              style: TextStyle(
+                color: accent,
                 fontWeight: FontWeight.bold,
               ),
             ),
 
             const SizedBox(height: 10),
 
-            TextField(
-              controller: lyricsController,
-              minLines: 5,
-              maxLines: 10,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'Coloca aqui as letras da música...',
-                filled: true,
+            Card(
+              color: const Color(0xFF17151F),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        IconButton.filled(
+                          onPressed: isLoading
+                              ? null
+                              : togglePlayback,
+                          icon: Icon(
+                            isPlaying
+                                ? Icons.pause
+                                : Icons.play_arrow,
+                          ),
+                        ),
+
+                        const SizedBox(width: 12),
+
+                        Expanded(
+                          child: Text(
+                            isPlaying
+                                ? 'A reproduzir excerto'
+                                : 'Reprodução em pausa',
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    Row(
+                      mainAxisAlignment:
+                          MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(formatSeconds(currentPosition)),
+                        Text(formatSeconds(segmentEnd)),
+                      ],
+                    ),
+
+                    LinearProgressIndicator(
+                      value: segmentEnd > segmentStart
+                          ? ((currentPosition - segmentStart) /
+                                  (segmentEnd - segmentStart))
+                              .clamp(0.0, 1.0)
+                          : 0,
+                      backgroundColor: Colors.white12,
+                      color: accent,
+                    ),
+                  ],
+                ),
               ),
             ),
 
-            const SizedBox(height: 18),
+            const SizedBox(height: 24),
+
+            // EXPORTAÇÃO: ETAPA POSTERIOR
+
+            const Text(
+              '6. EXPORTAÇÃO DO VÍDEO',
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 8),
+
+            const Text(
+              'A exportação MP4 será ativada depois de implementarmos o renderizador de vídeo. A preview e a sincronização estão a ser preparadas primeiro.',
+              style: TextStyle(color: Colors.white60),
+            ),
+
+            const SizedBox(height: 12),
 
             SizedBox(
               height: 52,
               child: FilledButton.icon(
-                onPressed: () {
-                  showMessage(
-                    'A exportação MP4 ainda não está implementada.',
-                  );
-                },
+                onPressed: null,
                 icon: const Icon(Icons.movie_creation_outlined),
-                label: const Text('CRIAR VÍDEO MP4'),
+                label: const Text('EXPORTAÇÃO MP4 — EM PREPARAÇÃO'),
               ),
             ),
 
-            const SizedBox(height: 25),
+            const SizedBox(height: 30),
           ],
         ),
       ),
