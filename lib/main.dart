@@ -10,6 +10,9 @@ import 'package:just_audio/just_audio.dart';
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'video_exporter.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -69,11 +72,11 @@ class _EditorScreenState extends State<EditorScreen> {
 
   double segmentStart = 0;
   double segmentEnd = 1;
-
   double currentPosition = 0;
 
   bool isPlaying = false;
   bool isLoading = false;
+  bool isExporting = false;
   bool webReady = false;
   bool hasSyncedLyrics = false;
 
@@ -84,7 +87,6 @@ class _EditorScreenState extends State<EditorScreen> {
     super.initState();
 
     webController = WebViewController();
-
     _initializeWebView();
 
     positionSubscription = player.positionStream.listen(
@@ -175,13 +177,12 @@ class _EditorScreenState extends State<EditorScreen> {
         audioPath = path;
         audioName = result.files.single.name;
 
-        titleController.text =
-            title?.isNotEmpty == true
-                ? title!
-                : result.files.single.name.replaceAll(
-                    RegExp(r'\.[^.]+$'),
-                    '',
-                  );
+        titleController.text = title?.isNotEmpty == true
+            ? title!
+            : result.files.single.name.replaceAll(
+                RegExp(r'\.[^.]+$'),
+                '',
+              );
 
         artistController.text = artist ?? '';
         albumName = album ?? '';
@@ -262,8 +263,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
       setState(() {
         imagePath = image.path;
-        imageData =
-            'data:$mimeType;base64,${base64Encode(bytes)}';
+        imageData = 'data:$mimeType;base64,${base64Encode(bytes)}';
       });
 
       _syncPreview();
@@ -311,9 +311,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
       final response = await http.get(
         url,
-        headers: {
-          'User-Agent': 'KM Shorts/1.0',
-        },
+        headers: {'User-Agent': 'KM Shorts/1.0'},
       ).timeout(const Duration(seconds: 20));
 
       Map<String, dynamic>? track;
@@ -349,11 +347,8 @@ class _EditorScreenState extends State<EditorScreen> {
         return;
       }
 
-      final synced =
-          (track['syncedLyrics'] ?? '').toString().trim();
-
-      final plain =
-          (track['plainLyrics'] ?? '').toString().trim();
+      final synced = (track['syncedLyrics'] ?? '').toString().trim();
+      final plain = (track['plainLyrics'] ?? '').toString().trim();
 
       if (synced.isNotEmpty) {
         lyricsController.text = synced;
@@ -468,9 +463,7 @@ class _EditorScreenState extends State<EditorScreen> {
           final milliseconds = int.parse(fraction);
 
           final absoluteTime =
-              minutes * 60 +
-              seconds +
-              milliseconds / 1000;
+              minutes * 60 + seconds + milliseconds / 1000;
 
           final relativeTime = absoluteTime - segmentStart;
 
@@ -490,8 +483,7 @@ class _EditorScreenState extends State<EditorScreen> {
           .compareTo(b['time'] as double),
     );
 
-    // Letras sem timestamps: distribuir provisoriamente.
-    // Estes tempos são aproximados, não sincronização original.
+    // Letras sem timestamps: tempos aproximados.
     if (result.isEmpty && !_containsTimestamps(raw)) {
       final plainLines = raw
           .split('\n')
@@ -515,23 +507,28 @@ class _EditorScreenState extends State<EditorScreen> {
     return result;
   }
 
-  // ATUALIZAR HTML COM OS DADOS DA MÚSICA
+  // DADOS DA PREVIEW E DA EXPORTAÇÃO
+
+  Map<String, dynamic> _buildVideoData() {
+    final duration = (segmentEnd - segmentStart)
+        .clamp(0.1, 86400.0)
+        .toDouble();
+
+    return {
+      'title': titleController.text.trim(),
+      'artist': artistController.text.trim(),
+      'cover': imageData ?? '',
+      'segmentDuration': duration,
+      'introDuration': 2.2,
+      'lyrics': _parseLyrics(),
+    };
+  }
 
   Future<void> _syncPreview() async {
     if (!webReady) return;
 
     try {
-      final duration = (segmentEnd - segmentStart)
-          .clamp(0.1, 86400.0);
-
-      final data = {
-        'title': titleController.text.trim(),
-        'artist': artistController.text.trim(),
-        'cover': imageData ?? '',
-        'segmentDuration': duration,
-        'introDuration': 2.2,
-        'lyrics': _parseLyrics(),
-      };
+      final data = _buildVideoData();
 
       await webController.runJavaScript(
         'window.kmSetData(${jsonEncode(data)});',
@@ -545,7 +542,10 @@ class _EditorScreenState extends State<EditorScreen> {
     if (!webReady) return;
 
     final elapsed = (currentPosition - segmentStart)
-        .clamp(0.0, (segmentEnd - segmentStart).clamp(0.1, 86400.0));
+        .clamp(
+          0.0,
+          (segmentEnd - segmentStart).clamp(0.1, 86400.0),
+        );
 
     try {
       await webController.runJavaScript(
@@ -618,9 +618,7 @@ class _EditorScreenState extends State<EditorScreen> {
     await player.pause();
 
     await player.seek(
-      Duration(
-        milliseconds: (segmentStart * 1000).round(),
-      ),
+      Duration(milliseconds: (segmentStart * 1000).round()),
     );
 
     if (mounted) {
@@ -630,6 +628,86 @@ class _EditorScreenState extends State<EditorScreen> {
     }
 
     _syncPlayback();
+  }
+
+  // EXPORTAR MP4 E ABRIR MENU DE PARTILHA
+
+  Future<void> _exportVideo() async {
+    if (isExporting) return;
+
+    if (audioPath == null) {
+      showMessage('Importa primeiro uma música.');
+      return;
+    }
+
+    if (imageData == null) {
+      showMessage('Importa a capa da música antes de exportar.');
+      return;
+    }
+
+    if (titleController.text.trim().isEmpty ||
+        artistController.text.trim().isEmpty) {
+      showMessage('Preenche o título e o nome do artista.');
+      return;
+    }
+
+    if (_parseLyrics().isEmpty) {
+      showMessage('Adiciona ou pesquisa as letras antes de exportar.');
+      return;
+    }
+
+    if (segmentEnd <= segmentStart) {
+      showMessage('O excerto selecionado não é válido.');
+      return;
+    }
+
+    setState(() {
+      isExporting = true;
+    });
+
+    try {
+      await player.pause();
+
+      final videoData = _buildVideoData();
+
+      final outputFile = await VideoExporter.export(
+        videoData: videoData,
+        audioPath: audioPath!,
+        segmentStart: segmentStart,
+        segmentEnd: segmentEnd,
+      );
+
+      if (!mounted) return;
+
+      await SharePlus.instance.share(
+        ShareParams(
+          title: 'KM Shorts',
+          text: 'Vídeo criado com KM Shorts',
+          files: [
+            XFile(
+              outputFile.path,
+              mimeType: 'video/mp4',
+            ),
+          ],
+        ),
+      );
+
+      if (mounted) {
+        showMessage(
+          'MP4 criado. Escolhe no menu onde o guardar ou partilhar.',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showMessage('Não foi possível exportar o vídeo: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          isExporting = false;
+        });
+      }
+    }
   }
 
   // CONTROLOS DA PREVIEW
@@ -662,6 +740,11 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> clearProject() async {
+    if (isExporting) {
+      showMessage('Aguarda que a exportação termine.');
+      return;
+    }
+
     await player.stop();
 
     setState(() {
@@ -711,14 +794,25 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   Widget build(BuildContext context) {
     final duration = player.duration?.inSeconds.toDouble() ?? 1;
-
     final maxDuration = duration > 0 ? duration : 1.0;
 
-    final safeStart = segmentStart.clamp(0.0, maxDuration);
-    final safeEnd = segmentEnd.clamp(
-      safeStart + 0.01,
-      maxDuration,
-    );
+    final safeStart = segmentStart
+        .clamp(0.0, maxDuration)
+        .toDouble();
+
+    final safeEnd = segmentEnd
+        .clamp(
+          (safeStart + 0.01).clamp(0.0, maxDuration),
+          maxDuration,
+        )
+        .toDouble();
+
+    final canExport = audioPath != null &&
+        imageData != null &&
+        titleController.text.trim().isNotEmpty &&
+        artistController.text.trim().isNotEmpty &&
+        _parseLyrics().isNotEmpty &&
+        segmentEnd > segmentStart;
 
     return Scaffold(
       appBar: AppBar(
@@ -732,7 +826,7 @@ class _EditorScreenState extends State<EditorScreen> {
         ),
         actions: [
           IconButton(
-            onPressed: clearProject,
+            onPressed: isExporting ? null : clearProject,
             icon: const Icon(Icons.refresh),
             tooltip: 'Limpar projeto',
           ),
@@ -760,7 +854,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
             const SizedBox(height: 20),
 
-            // PREVIEW HTML REAL
+            // PREVIEW HTML
 
             Center(
               child: Container(
@@ -775,9 +869,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
                 child: webReady
-                    ? WebViewWidget(
-                        controller: webController,
-                      )
+                    ? WebViewWidget(controller: webController)
                     : const Center(
                         child: CircularProgressIndicator(
                           color: accent,
@@ -791,7 +883,9 @@ class _EditorScreenState extends State<EditorScreen> {
             OutlinedButton.icon(
               onPressed: toggleGhost,
               icon: const Icon(Icons.crop_free),
-              label: const Text('Mostrar / ocultar zonas do YouTube'),
+              label: const Text(
+                'Mostrar / ocultar zonas do YouTube',
+              ),
             ),
 
             const SizedBox(height: 24),
@@ -812,7 +906,9 @@ class _EditorScreenState extends State<EditorScreen> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: isLoading ? null : pickAudio,
+                    onPressed: isLoading || isExporting
+                        ? null
+                        : pickAudio,
                     icon: const Icon(Icons.audio_file),
                     label: const Text('MÚSICA'),
                   ),
@@ -820,7 +916,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: pickImage,
+                    onPressed: isExporting ? null : pickImage,
                     icon: const Icon(Icons.image_outlined),
                     label: const Text('CAPA'),
                   ),
@@ -897,13 +993,15 @@ class _EditorScreenState extends State<EditorScreen> {
             const SizedBox(height: 10),
 
             OutlinedButton.icon(
-              onPressed: isLoading ? null : searchLyrics,
+              onPressed: isLoading || isExporting
+                  ? null
+                  : searchLyrics,
               icon: const Icon(Icons.search),
               label: const Text('PROCURAR LETRA NO LRCLIB'),
             ),
 
             OutlinedButton.icon(
-              onPressed: importLyrics,
+              onPressed: isExporting ? null : importLyrics,
               icon: const Icon(Icons.file_open),
               label: const Text('IMPORTAR LRC / TXT'),
             ),
@@ -956,16 +1054,15 @@ class _EditorScreenState extends State<EditorScreen> {
 
             if (audioPath != null && maxDuration > 1)
               RangeSlider(
-                values: RangeValues(
-                  safeStart,
-                  safeEnd,
-                ),
+                values: RangeValues(safeStart, safeEnd),
                 min: 0,
                 max: maxDuration,
-                onChanged: (values) {
-                  if (values.end - values.start < 1) return;
-                  _changeSegment(values);
-                },
+                onChanged: isExporting
+                    ? null
+                    : (values) {
+                        if (values.end - values.start < 1) return;
+                        _changeSegment(values);
+                      },
                 onChangeEnd: (_) {
                   _finishSegmentAdjustment();
                 },
@@ -978,7 +1075,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
             const SizedBox(height: 16),
 
-            // REPRODUÇÃO E POSIÇÃO
+            // REPRODUÇÃO
 
             const Text(
               '5. OUVIR E VERIFICAR',
@@ -999,7 +1096,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     Row(
                       children: [
                         IconButton.filled(
-                          onPressed: isLoading
+                          onPressed: isLoading || isExporting
                               ? null
                               : togglePlayback,
                           icon: Icon(
@@ -1008,9 +1105,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                 : Icons.play_arrow,
                           ),
                         ),
-
                         const SizedBox(width: 12),
-
                         Expanded(
                           child: Text(
                             isPlaying
@@ -1046,7 +1141,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
             const SizedBox(height: 24),
 
-            // EXPORTAÇÃO: ETAPA POSTERIOR
+            // EXPORTAÇÃO MP4
 
             const Text(
               '6. EXPORTAÇÃO DO VÍDEO',
@@ -1059,20 +1154,46 @@ class _EditorScreenState extends State<EditorScreen> {
             const SizedBox(height: 8),
 
             const Text(
-              'A exportação MP4 será ativada depois de implementarmos o renderizador de vídeo. A preview e a sincronização estão a ser preparadas primeiro.',
+              'Cria o vídeo vertical com a capa, as letras e o excerto selecionado. No final, podes guardar ou partilhar o ficheiro MP4.',
               style: TextStyle(color: Colors.white60),
             ),
 
             const SizedBox(height: 12),
 
             SizedBox(
-              height: 52,
+              height: 54,
               child: FilledButton.icon(
-                onPressed: null,
-                icon: const Icon(Icons.movie_creation_outlined),
-                label: const Text('EXPORTAÇÃO MP4 — EM PREPARAÇÃO'),
+                onPressed: canExport && !isExporting
+                    ? _exportVideo
+                    : null,
+                icon: isExporting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Icon(Icons.movie_creation_outlined),
+                label: Text(
+                  isExporting
+                      ? 'A CRIAR O VÍDEO...'
+                      : 'CRIAR E PARTILHAR MP4',
+                ),
               ),
             ),
+
+            if (!canExport && !isExporting)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'Para exportar, importa uma música, uma capa e adiciona as letras.',
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
 
             const SizedBox(height: 30),
           ],
