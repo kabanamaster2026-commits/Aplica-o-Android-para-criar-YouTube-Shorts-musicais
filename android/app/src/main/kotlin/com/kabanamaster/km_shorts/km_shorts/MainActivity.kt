@@ -1,5 +1,408 @@
+
 package com.kabanamaster.km_shorts.km_shorts
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.Executors
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+
+    private val channelName = "km_shorts/render"
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var renderWebView: WebView? = null
+    private var renderResult: MethodChannel.Result? = null
+    private var renderExecutor = Executors.newSingleThreadExecutor()
+
+    private var frameDirectory: File? = null
+    private var totalFrames = 0
+    private var currentFrame = 0
+    private var renderDuration = 0.0
+    private var renderFps = 30
+
+    private var renderWidth = 360
+    private var renderHeight = 640
+
+    override fun configureFlutterEngine(
+        flutterEngine: FlutterEngine
+    ) {
+        super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            channelName
+        ).setMethodCallHandler { call, result ->
+
+            when (call.method) {
+                "renderFrames" -> {
+                    if (renderResult != null) {
+                        result.error(
+                            "RENDER_BUSY",
+                            "Já existe uma renderização em curso.",
+                            null
+                        )
+                        return@setMethodCallHandler
+                    }
+
+                    val dataJson =
+                        call.argument<String>("dataJson")
+
+                    val duration =
+                        call.argument<Double>("duration")
+
+                    val fps =
+                        call.argument<Int>("fps") ?: 30
+
+                    val outputPath =
+                        call.argument<String>("outputDir")
+
+                    if (
+                        dataJson.isNullOrBlank() ||
+                        duration == null ||
+                        duration <= 0 ||
+                        outputPath.isNullOrBlank()
+                    ) {
+                        result.error(
+                            "INVALID_ARGUMENTS",
+                            "Dados de renderização inválidos.",
+                            null
+                        )
+                        return@setMethodCallHandler
+                    }
+
+                    if (fps !in 1..30) {
+                        result.error(
+                            "INVALID_FPS",
+                            "A frequência deve estar entre 1 e 30 FPS.",
+                            null
+                        )
+                        return@setMethodCallHandler
+                    }
+
+                    startFrameRendering(
+                        dataJson,
+                        duration,
+                        fps,
+                        outputPath,
+                        result
+                    )
+                }
+
+                "cancelRendering" -> {
+                    cancelFrameRendering()
+                    result.success(true)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun startFrameRendering(
+        dataJson: String,
+        duration: Double,
+        fps: Int,
+        outputPath: String,
+        result: MethodChannel.Result
+    ) {
+        renderResult = result
+        renderDuration = duration
+        renderFps = fps
+
+        totalFrames = (duration * fps).toInt().coerceAtLeast(1)
+        currentFrame = 0
+
+        try {
+            frameDirectory = File(outputPath)
+
+            if (frameDirectory?.exists() == true) {
+                frameDirectory?.deleteRecursively()
+            }
+
+            if (frameDirectory?.mkdirs() != true) {
+                finishWithError(
+                    "DIRECTORY_ERROR",
+                    "Não foi possível criar a pasta das imagens."
+                )
+                return
+            }
+
+            createRenderWebView(dataJson)
+
+        } catch (e: Exception) {
+            finishWithError(
+                "RENDER_START_ERROR",
+                e.message ?: "Não foi possível iniciar a renderização."
+            )
+        }
+    }
+
+    private fun createRenderWebView(dataJson: String) {
+        try {
+            val root = findViewById<ViewGroup>(
+                android.R.id.content
+            )
+
+            val webView = WebView(this)
+
+            renderWebView = webView
+
+            webView.setBackgroundColor(Color.rgb(11, 10, 16))
+
+            webView.settings.javaScriptEnabled = true
+            webView.settings.domStorageEnabled = true
+
+            webView.setLayerType(
+                View.LAYER_TYPE_SOFTWARE,
+                null
+            )
+
+            webView.layoutParams = FrameLayout.LayoutParams(
+                renderWidth,
+                renderHeight
+            )
+
+            webView.translationX = -2000f
+            webView.translationY = 0f
+
+            root.addView(webView)
+
+            webView.measure(
+                View.MeasureSpec.makeMeasureSpec(
+                    renderWidth,
+                    View.MeasureSpec.EXACTLY
+                ),
+                View.MeasureSpec.makeMeasureSpec(
+                    renderHeight,
+                    View.MeasureSpec.EXACTLY
+                )
+            )
+
+            webView.layout(
+                0,
+                0,
+                renderWidth,
+                renderHeight
+            )
+
+            webView.webViewClient = object : WebViewClient() {
+
+                override fun onPageFinished(
+                    view: WebView?,
+                    url: String?
+                ) {
+                    super.onPageFinished(view, url)
+
+                    val encoded = Base64.encodeToString(
+                        dataJson.toByteArray(Charsets.UTF_8),
+                        Base64.NO_WRAP
+                    )
+
+                    val javascript =
+                        "window.kmSetData(JSON.parse(atob('$encoded'))); true;"
+
+                    webView.evaluateJavascript(javascript) {
+                        mainHandler.postDelayed(
+                            {
+                                if (renderWebView === webView) {
+                                    captureNextFrame()
+                                }
+                            },
+                            1000
+                        )
+                    }
+                }
+            }
+
+            webView.loadUrl(
+                "file:///android_asset/flutter_assets/assets/shorts_preview.html"
+            )
+
+        } catch (e: Exception) {
+            finishWithError(
+                "WEBVIEW_ERROR",
+                e.message ?: "Não foi possível preparar a preview."
+            )
+        }
+    }
+
+    private fun captureNextFrame() {
+        val webView = renderWebView ?: return
+
+        if (currentFrame >= totalFrames) {
+            finishRendering()
+            return
+        }
+
+        val seconds = currentFrame.toDouble() / renderFps
+
+        webView.evaluateJavascript(
+            "window.kmRenderFrame($seconds);"
+        ) {
+            webView.postOnAnimation {
+
+                if (renderWebView !== webView) {
+                    return@postOnAnimation
+                }
+
+                try {
+                    val bitmap = Bitmap.createBitmap(
+                        renderWidth * 3,
+                        renderHeight * 3,
+                        Bitmap.Config.ARGB_8888
+                    )
+
+                    val canvas = Canvas(bitmap)
+
+                    canvas.drawColor(
+                        Color.rgb(11, 10, 16)
+                    )
+
+                    canvas.scale(3f, 3f)
+
+                    webView.draw(canvas)
+
+                    val frameNumber =
+                        currentFrame.toString().padStart(6, '0')
+
+                    val outputFile = File(
+                        frameDirectory,
+                        "frame_$frameNumber.jpg"
+                    )
+
+                    val frameIndex = currentFrame
+
+                    renderExecutor.execute {
+                        try {
+                            FileOutputStream(outputFile).use { stream ->
+                                bitmap.compress(
+                                    Bitmap.CompressFormat.JPEG,
+                                    92,
+                                    stream
+                                )
+                            }
+
+                            bitmap.recycle()
+
+                            mainHandler.post {
+                                if (renderWebView === webView) {
+                                    currentFrame = frameIndex + 1
+                                    captureNextFrame()
+                                }
+                            }
+
+                        } catch (e: Exception) {
+                            bitmap.recycle()
+
+                            mainHandler.post {
+                                finishWithError(
+                                    "FRAME_WRITE_ERROR",
+                                    e.message ?: "Erro ao guardar uma imagem."
+                                )
+                            }
+                        }
+                    }
+
+                } catch (e: Exception) {
+                    finishWithError(
+                        "FRAME_CAPTURE_ERROR",
+                        e.message ?: "Erro ao capturar uma imagem."
+                    )
+                }
+            }
+        }
+    }
+
+    private fun finishRendering() {
+        val path = frameDirectory?.absolutePath
+
+        cleanWebView()
+
+        val result = renderResult
+        renderResult = null
+
+        if (path == null) {
+            result?.error(
+                "RENDER_ERROR",
+                "A pasta das imagens não foi encontrada.",
+                null
+            )
+        } else {
+            result?.success(path)
+        }
+    }
+
+    private fun finishWithError(
+        code: String,
+        message: String
+    ) {
+        cleanWebView()
+
+        val result = renderResult
+        renderResult = null
+
+        result?.error(
+            code,
+            message,
+            null
+        )
+    }
+
+    private fun cancelFrameRendering() {
+        cleanWebView()
+
+        val result = renderResult
+        renderResult = null
+
+        frameDirectory?.deleteRecursively()
+        frameDirectory = null
+
+        result?.error(
+            "RENDER_CANCELLED",
+            "A renderização foi cancelada.",
+            null
+        )
+    }
+
+    private fun cleanWebView() {
+        mainHandler.removeCallbacksAndMessages(null)
+
+        renderWebView?.let { webView ->
+            try {
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.stopLoading()
+                webView.destroy()
+            } catch (_: Exception) {
+            }
+        }
+
+        renderWebView = null
+
+        try {
+            renderExecutor.shutdown()
+        } catch (_: Exception) {
+        }
+
+        renderExecutor = Executors.newSingleThreadExecutor()
+    }
+
+    override fun onDestroy() {
+        cleanWebView()
+        super.onDestroy()
+    }
+}
