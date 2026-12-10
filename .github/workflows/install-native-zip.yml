@@ -1,1 +1,37 @@
 
+name: Install native Kotlin project from ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract-and-install:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout native branch
+        uses: actions/checkout@v4
+        with:
+          ref: native-kotlin-compose
+
+      - name: Extract project files
+        run: |
+          set -e
+          mkdir -p /tmp/km-native
+          unzip -q km_shorts_native_primeira_etapa.zip -d /tmp/km-native
+          cp -a /tmp/km-native/km_native_patch/. .
+          rm -f km_shorts_native_primeira_etapa.zip
+          test -f android/settings.gradle.kts
+          test -f android/app/build.gradle.kts
+          test -f .github/workflows/build-apk.yml
+
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Install native Kotlin project files"
+          git push origin HEAD:native-kotlin-compose
