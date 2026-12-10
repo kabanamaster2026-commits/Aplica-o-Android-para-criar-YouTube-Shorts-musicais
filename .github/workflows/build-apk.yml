@@ -1,7 +1,15 @@
-name: Build KM Shorts APK
 
-'on':
+name: Build KM Shorts Native APK
+
+on:
   workflow_dispatch:
+
+  push:
+    branches:
+      - native-kotlin-compose
+    paths:
+      - 'native-kotlin-compose/**'
+      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: read
@@ -11,26 +19,28 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download project
+      - name: Checkout native project
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      - name: Build Android APK
-        working-directory: android
-        run: gradle assembleDebug
+      - name: Build Kotlin Compose APK
+        working-directory: native-kotlin-compose
+        run: gradle assembleDebug --stacktrace
 
-      - name: Upload APK
+      - name: Upload native APK
         uses: actions/upload-artifact@v4
         with:
-          name: KM-Shorts-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: KM-Shorts-Native-APK
+          path: native-kotlin-compose/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
