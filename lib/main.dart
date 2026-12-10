@@ -22,6 +22,10 @@ void main() {
 class KMShortsApp extends StatelessWidget {
   const KMShortsApp({super.key});
 
+  static const Color background = Color(0xFF08080D);
+  static const Color surface = Color(0xFF13131D);
+  static const Color accent = Color(0xFFB879FF);
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -29,12 +33,36 @@ class KMShortsApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF09090D),
+        scaffoldBackgroundColor: background,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFB36BFF),
+          seedColor: accent,
           brightness: Brightness.dark,
+          surface: surface,
         ),
         useMaterial3: true,
+        fontFamily: 'Roboto',
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: const Color(0xFF1A1924),
+          hintStyle: const TextStyle(color: Colors.white38),
+          labelStyle: const TextStyle(color: Colors.white60),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: Colors.white10),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: accent, width: 1.3),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 16,
+          ),
+        ),
       ),
       home: const EditorScreen(),
     );
@@ -80,7 +108,10 @@ class _EditorScreenState extends State<EditorScreen> {
   bool webReady = false;
   bool hasSyncedLyrics = false;
 
-  static const Color accent = Color(0xFFCE91FF);
+  static const Color accent = Color(0xFFB879FF);
+  static const Color background = Color(0xFF08080D);
+  static const Color panel = Color(0xFF14141E);
+  static const Color muted = Color(0xFF92909F);
 
   @override
   void initState() {
@@ -117,7 +148,7 @@ class _EditorScreenState extends State<EditorScreen> {
       );
 
       await webController.setBackgroundColor(
-        const Color(0xFF0B0A10),
+        const Color(0xFF08080D),
       );
 
       await webController.setNavigationDelegate(
@@ -135,7 +166,7 @@ class _EditorScreenState extends State<EditorScreen> {
       );
     } catch (e) {
       if (mounted) {
-        showMessage('Não foi possível carregar a preview: $e');
+        showMessage('Não foi possível carregar a pré-visualização: $e');
       }
     }
   }
@@ -483,7 +514,6 @@ class _EditorScreenState extends State<EditorScreen> {
           .compareTo(b['time'] as double),
     );
 
-    // Letras sem timestamps: tempos aproximados.
     if (result.isEmpty && !_containsTimestamps(raw)) {
       final plainLines = raw
           .split('\n')
@@ -726,7 +756,11 @@ class _EditorScreenState extends State<EditorScreen> {
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFF292532),
+      ),
     );
   }
 
@@ -789,23 +823,695 @@ class _EditorScreenState extends State<EditorScreen> {
     super.dispose();
   }
 
-  // INTERFACE
+  // ELEMENTOS VISUAIS
+
+  Widget _sectionTitle(String number, String title, String subtitle) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 15),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: accent.withOpacity(0.14),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              number,
+              style: const TextStyle(
+                color: accent,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    color: muted,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _panel({required Widget child}) {
+    return Container(
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withOpacity(0.07)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.18),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _actionButton({
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+    bool primary = false,
+    bool compact = false,
+  }) {
+    return SizedBox(
+      height: compact ? 44 : 50,
+      child: primary
+          ? FilledButton.icon(
+              onPressed: onPressed,
+              icon: Icon(icon, size: 19),
+              label: Text(
+                label,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                ),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor: const Color(0xFF160D20),
+                disabledBackgroundColor: Colors.white12,
+                disabledForegroundColor: Colors.white38,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+            )
+          : OutlinedButton.icon(
+              onPressed: onPressed,
+              icon: Icon(icon, size: 18),
+              label: Text(
+                label,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: BorderSide(color: accent.withOpacity(0.35)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildPreview() {
+    return Column(
+      children: [
+        AspectRatio(
+          aspectRatio: 9 / 16,
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: accent.withOpacity(0.45),
+                width: 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withOpacity(0.12),
+                  blurRadius: 28,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+            child: webReady
+                ? WebViewWidget(controller: webController)
+                : const Center(
+                    child: CircularProgressIndicator(color: accent),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.smartphone,
+              color: muted,
+              size: 15,
+            ),
+            const SizedBox(width: 6),
+            const Text(
+              'PRÉ-VISUALIZAÇÃO 9:16',
+              style: TextStyle(
+                color: muted,
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.2,
+              ),
+            ),
+            const SizedBox(width: 12),
+            TextButton.icon(
+              onPressed: toggleGhost,
+              icon: const Icon(Icons.crop_free, size: 15),
+              label: const Text(
+                'Zonas seguras',
+                style: TextStyle(fontSize: 11),
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: accent,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildImportPanel() {
+    return _panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionTitle(
+            '01',
+            'Importar conteúdos',
+            'Escolhe a música e a imagem de fundo.',
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _actionButton(
+                  label: 'MÚSICA',
+                  icon: Icons.audio_file_rounded,
+                  onPressed: isLoading || isExporting ? null : pickAudio,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _actionButton(
+                  label: 'CAPA',
+                  icon: Icons.image_rounded,
+                  onPressed: isExporting ? null : pickImage,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.035),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  audioPath == null
+                      ? Icons.music_note_rounded
+                      : Icons.check_circle_rounded,
+                  color: audioPath == null ? muted : Colors.greenAccent,
+                  size: 19,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    audioName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (imagePath != null) ...[
+            const SizedBox(height: 8),
+            const Row(
+              children: [
+                Icon(
+                  Icons.check_circle_rounded,
+                  color: Colors.greenAccent,
+                  size: 16,
+                ),
+                SizedBox(width: 7),
+                Text(
+                  'Capa carregada com sucesso',
+                  style: TextStyle(
+                    color: Colors.greenAccent,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailsPanel() {
+    return _panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionTitle(
+            '02',
+            'Detalhes da música',
+            'Confirma os dados que vão aparecer no vídeo.',
+          ),
+          TextField(
+            controller: titleController,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Título da música',
+              prefixIcon: Icon(Icons.music_note_rounded),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: artistController,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Artista',
+              prefixIcon: Icon(Icons.person_outline_rounded),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLyricsPanel() {
+    return _panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionTitle(
+            '03',
+            'Letras da música',
+            'Pesquisa, importa ou edita as letras.',
+          ),
+          Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.035),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isLoading
+                      ? Icons.sync
+                      : hasSyncedLyrics
+                          ? Icons.check_circle
+                          : Icons.info_outline,
+                  color: isLoading
+                      ? accent
+                      : hasSyncedLyrics
+                          ? Colors.greenAccent
+                          : Colors.orangeAccent,
+                  size: 18,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    lyricsStatus,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _actionButton(
+            label: isLoading ? 'A PROCURAR...' : 'PROCURAR NO LRCLIB',
+            icon: Icons.search_rounded,
+            onPressed: isLoading || isExporting ? null : searchLyrics,
+            primary: true,
+          ),
+          const SizedBox(height: 9),
+          _actionButton(
+            label: 'IMPORTAR FICHEIRO LRC / TXT',
+            icon: Icons.file_open_rounded,
+            onPressed: isExporting ? null : importLyrics,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: lyricsController,
+            minLines: 5,
+            maxLines: 10,
+            decoration: const InputDecoration(
+              hintText: 'As letras da música aparecem aqui...',
+              alignLabelWithHint: true,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(
+                hasSyncedLyrics
+                    ? Icons.verified_rounded
+                    : Icons.schedule_rounded,
+                color: hasSyncedLyrics
+                    ? Colors.greenAccent
+                    : Colors.orangeAccent,
+                size: 15,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  hasSyncedLyrics
+                      ? 'Letras com marcações de tempo'
+                      : 'Sem marcações de tempo confirmadas',
+                  style: TextStyle(
+                    color: hasSyncedLyrics
+                        ? Colors.greenAccent
+                        : Colors.orangeAccent,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSegmentPanel(double maxDuration) {
+    final safeStart = segmentStart
+        .clamp(0.0, maxDuration - 0.01)
+        .toDouble();
+
+    final safeEnd = segmentEnd
+        .clamp(safeStart + 0.01, maxDuration)
+        .toDouble();
+
+    return _panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionTitle(
+            '04',
+            'Escolher excerto',
+            'Define a parte da música que queres transformar em vídeo.',
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _timeBox('INÍCIO', formatSeconds(segmentStart)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _timeBox('FIM', formatSeconds(segmentEnd)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (audioPath != null && maxDuration > 0.1)
+            RangeSlider(
+              values: RangeValues(safeStart, safeEnd),
+              min: 0,
+              max: maxDuration,
+              activeColor: accent,
+              inactiveColor: Colors.white12,
+              onChanged: isExporting
+                  ? null
+                  : (values) {
+                      if (values.end - values.start < 1) return;
+                      _changeSegment(values);
+                    },
+              onChangeEnd: (_) {
+                _finishSegmentAdjustment();
+              },
+            ),
+          const SizedBox(height: 4),
+          Text(
+            'Duração selecionada: ${formatSeconds(segmentEnd - segmentStart)}',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: muted,
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _timeBox(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        vertical: 12,
+        horizontal: 14,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.04),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: muted,
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlaybackPanel() {
+    final progress = segmentEnd > segmentStart
+        ? ((currentPosition - segmentStart) /
+                (segmentEnd - segmentStart))
+            .clamp(0.0, 1.0)
+        : 0.0;
+
+    return _panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionTitle(
+            '05',
+            'Ouvir e verificar',
+            'Confirma a sincronização antes de exportar.',
+          ),
+          Row(
+            children: [
+              IconButton.filled(
+                onPressed: isLoading || isExporting
+                    ? null
+                    : togglePlayback,
+                style: IconButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: const Color(0xFF160D20),
+                  fixedSize: const Size(54, 54),
+                ),
+                icon: Icon(
+                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  size: 29,
+                ),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isPlaying ? 'A reproduzir' : 'Em pausa',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    const Text(
+                      'Pré-visualiza o resultado',
+                      style: TextStyle(
+                        color: muted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                formatSeconds(currentPosition),
+                style: const TextStyle(
+                  color: accent,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 15),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 5,
+              backgroundColor: Colors.white12,
+              color: accent,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              'Fim: ${formatSeconds(segmentEnd)}',
+              style: const TextStyle(
+                color: muted,
+                fontSize: 10,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExportPanel(bool canExport) {
+    return _panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionTitle(
+            '06',
+            'Criar vídeo',
+            'Exporta o teu Short musical em formato vertical.',
+          ),
+          Container(
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(
+              color: accent.withOpacity(0.07),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: accent.withOpacity(0.16)),
+            ),
+            child: const Row(
+              children: [
+                Icon(
+                  Icons.movie_creation_outlined,
+                  color: accent,
+                  size: 22,
+                ),
+                SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    'Vídeo vertical 9:16, pronto para partilhar no YouTube Shorts.',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 54,
+            child: FilledButton.icon(
+              onPressed: canExport && !isExporting
+                  ? _exportVideo
+                  : null,
+              icon: isExporting
+                  ? const SizedBox(
+                      width: 19,
+                      height: 19,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF160D20),
+                      ),
+                    )
+                  : const Icon(Icons.rocket_launch_rounded),
+              label: Text(
+                isExporting ? 'A CRIAR O VÍDEO...' : 'CRIAR E PARTILHAR MP4',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor: const Color(0xFF160D20),
+                disabledBackgroundColor: Colors.white12,
+                disabledForegroundColor: Colors.white38,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15),
+                ),
+              ),
+            ),
+          ),
+          if (!canExport && !isExporting) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'Para exportar, importa uma música, uma capa e adiciona as letras.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: muted,
+                fontSize: 10,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // INTERFACE PRINCIPAL
 
   @override
   Widget build(BuildContext context) {
     final duration = player.duration?.inSeconds.toDouble() ?? 1;
-    final maxDuration = duration > 0 ? duration : 1.0;
-
-    final safeStart = segmentStart
-        .clamp(0.0, maxDuration)
-        .toDouble();
-
-    final safeEnd = segmentEnd
-        .clamp(
-          (safeStart + 0.01).clamp(0.0, maxDuration),
-          maxDuration,
-        )
-        .toDouble();
+    final maxDuration = duration > 0.1 ? duration : 1.0;
 
     final canExport = audioPath != null &&
         imageData != null &&
@@ -814,294 +1520,88 @@ class _EditorScreenState extends State<EditorScreen> {
         _parseLyrics().isNotEmpty &&
         segmentEnd > segmentStart;
 
-    Widget preview = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AspectRatio(
-          aspectRatio: 9 / 16,
-          child: Container(
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: const Color(0xFF0B0A10),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: const Color(0xFF55406B),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: accent.withOpacity(0.12),
-                  blurRadius: 24,
-                  spreadRadius: 2,
-                ),
-              ],
-            ),
-            child: webReady
-                ? WebViewWidget(controller: webController)
-                : const Center(
-                    child: CircularProgressIndicator(
-                      color: accent,
-                    ),
-                  ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: toggleGhost,
-          icon: const Icon(Icons.crop_free),
-          label: const Text('Zonas do YouTube'),
-        ),
-      ],
-    );
-
-    Widget sectionTitle(String value) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12, top: 20),
-        child: Text(
-          value,
-          style: const TextStyle(
-            color: accent,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.1,
-            fontSize: 13,
-          ),
-        ),
-      );
-    }
-
-    Widget controls = Column(
+    final controls = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        sectionTitle('1. IMPORTAR CONTEÚDOS'),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: isLoading || isExporting
-                    ? null
-                    : pickAudio,
-                icon: const Icon(Icons.audio_file),
-                label: const Text('MÚSICA'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: isExporting ? null : pickImage,
-                icon: const Icon(Icons.image_outlined),
-                label: const Text('CAPA'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          audioName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white70),
-        ),
-        if (imagePath != null)
-          const Text(
-            'Capa carregada.',
-            style: TextStyle(color: Colors.greenAccent),
-          ),
-
-        sectionTitle('2. DETALHES DA MÚSICA'),
-        TextField(
-          controller: titleController,
-          decoration: const InputDecoration(
-            labelText: 'Título da música',
-            filled: true,
-          ),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: artistController,
-          decoration: const InputDecoration(
-            labelText: 'Artista',
-            filled: true,
-          ),
-        ),
-
-        sectionTitle('3. LETRAS DA MÚSICA'),
-        Text(
-          lyricsStatus,
-          style: const TextStyle(color: Colors.white70),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: isLoading || isExporting
-              ? null
-              : searchLyrics,
-          icon: const Icon(Icons.search),
-          label: const Text('PROCURAR LETRA NO LRCLIB'),
-        ),
-        OutlinedButton.icon(
-          onPressed: isExporting ? null : importLyrics,
-          icon: const Icon(Icons.file_open),
-          label: const Text('IMPORTAR LRC / TXT'),
-        ),
-        TextField(
-          controller: lyricsController,
-          minLines: 5,
-          maxLines: 10,
-          decoration: const InputDecoration(
-            hintText: 'Coloca aqui as letras da música.',
-            filled: true,
-            alignLabelWithHint: true,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          hasSyncedLyrics
-              ? 'As letras contêm marcações de tempo.'
-              : 'As letras não têm marcações de tempo confirmadas.',
-          style: TextStyle(
-            color: hasSyncedLyrics
-                ? Colors.greenAccent
-                : Colors.orangeAccent,
-            fontSize: 12,
-          ),
-        ),
-
-        sectionTitle('4. ESCOLHER EXCERTO'),
-        Text(
-          'Início: ${formatSeconds(segmentStart)}     '
-          'Fim: ${formatSeconds(segmentEnd)}',
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        if (audioPath != null && maxDuration > 1)
-          RangeSlider(
-            values: RangeValues(safeStart, safeEnd),
-            min: 0,
-            max: maxDuration,
-            onChanged: isExporting
-                ? null
-                : (values) {
-                    if (values.end - values.start < 1) return;
-                    _changeSegment(values);
-                  },
-            onChangeEnd: (_) {
-              _finishSegmentAdjustment();
-            },
-          ),
-        Text(
-          'Duração do excerto: '
-          '${formatSeconds(segmentEnd - segmentStart)}',
-          style: const TextStyle(color: Colors.white60),
-        ),
-
-        sectionTitle('5. OUVIR E VERIFICAR'),
-        Card(
-          color: const Color(0xFF17151F),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    IconButton.filled(
-                      onPressed: isLoading || isExporting
-                          ? null
-                          : togglePlayback,
-                      icon: Icon(
-                        isPlaying
-                            ? Icons.pause
-                            : Icons.play_arrow,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        isPlaying
-                            ? 'A reproduzir excerto'
-                            : 'Reprodução em pausa',
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  mainAxisAlignment:
-                      MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(formatSeconds(currentPosition)),
-                    Text(formatSeconds(segmentEnd)),
-                  ],
-                ),
-                LinearProgressIndicator(
-                  value: segmentEnd > segmentStart
-                      ? ((currentPosition - segmentStart) /
-                              (segmentEnd - segmentStart))
-                          .clamp(0.0, 1.0)
-                      : 0,
-                  backgroundColor: Colors.white12,
-                  color: accent,
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        sectionTitle('6. EXPORTAÇÃO DO VÍDEO'),
-        const Text(
-          'Cria o vídeo vertical com a capa, as letras e o excerto '
-          'selecionado. No final, podes guardar ou partilhar o MP4.',
-          style: TextStyle(color: Colors.white60),
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 52,
-          child: FilledButton.icon(
-            onPressed: canExport && !isExporting
-                ? _exportVideo
-                : null,
-            icon: isExporting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                    ),
-                  )
-                : const Icon(Icons.movie_creation_outlined),
-            label: Text(
-              isExporting
-                  ? 'A CRIAR O VÍDEO...'
-                  : 'CRIAR E PARTILHAR MP4',
-            ),
-          ),
-        ),
-        if (!canExport && !isExporting)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text(
-              'Para exportar, importa uma música, uma capa e adiciona as letras.',
-              style: TextStyle(
-                color: Colors.white54,
-                fontSize: 12,
-              ),
-            ),
-          ),
-        const SizedBox(height: 24),
+        _buildImportPanel(),
+        const SizedBox(height: 13),
+        _buildDetailsPanel(),
+        const SizedBox(height: 13),
+        _buildLyricsPanel(),
+        const SizedBox(height: 13),
+        _buildSegmentPanel(maxDuration),
+        const SizedBox(height: 13),
+        _buildPlaybackPanel(),
+        const SizedBox(height: 13),
+        _buildExportPanel(canExport),
+        const SizedBox(height: 25),
       ],
     );
 
     return Scaffold(
+      backgroundColor: background,
       appBar: AppBar(
-        title: const Text(
-          'KM SHORTS',
-          style: TextStyle(
-            fontWeight: FontWeight.w900,
-            letterSpacing: 2,
-            color: accent,
-          ),
+        backgroundColor: background,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        titleSpacing: 18,
+        title: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [
+                    Color(0xFF8C45D8),
+                    Color(0xFFD49AFF),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              alignment: Alignment.center,
+              child: const Text(
+                'KM',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -1,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'KM SHORTS',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.5,
+                    fontSize: 15,
+                  ),
+                ),
+                Text(
+                  'MUSIC VIDEO CREATOR',
+                  style: TextStyle(
+                    color: muted,
+                    fontSize: 8,
+                    letterSpacing: 1.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
         actions: [
           IconButton(
             onPressed: isExporting ? null : clearProject,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Limpar projeto',
           ),
+          const SizedBox(width: 7),
         ],
       ),
       body: SafeArea(
@@ -1117,11 +1617,11 @@ class _EditorScreenState extends State<EditorScreen> {
                   Expanded(
                     flex: 5,
                     child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.contain,
-                        child: SizedBox(
-                          width: 350,
-                          child: preview,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 360),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: _buildPreview(),
                         ),
                       ),
                     ),
@@ -1133,31 +1633,10 @@ class _EditorScreenState extends State<EditorScreen> {
                   Expanded(
                     flex: 6,
                     child: ListView(
-                      padding: const EdgeInsets.fromLTRB(
-                        18,
-                        8,
-                        18,
-                        24,
-                      ),
+                      padding: const EdgeInsets.all(16),
                       children: [
-                        const Text(
-                          'CREATE YOUR MUSIC SHORT',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1.5,
-                            color: accent,
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Prepara a música, sincroniza as letras e '
-                          'ajusta o vídeo antes de exportar.',
-                          style: TextStyle(
-                            color: Colors.white60,
-                            fontSize: 12,
-                          ),
-                        ),
+                        _buildHeading(),
+                        const SizedBox(height: 17),
                         controls,
                       ],
                     ),
@@ -1167,41 +1646,58 @@ class _EditorScreenState extends State<EditorScreen> {
             }
 
             return ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
               children: [
-                const Text(
-                  'CREATE YOUR MUSIC SHORT',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.5,
-                    color: accent,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Prepara a música, sincroniza as letras e '
-                  'ajusta o vídeo antes de exportar.',
-                  style: TextStyle(
-                    color: Colors.white60,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 16),
+                _buildHeading(),
+                const SizedBox(height: 18),
                 Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: 350,
-                    ),
-                    child: preview,
+                    constraints: const BoxConstraints(maxWidth: 370),
+                    child: _buildPreview(),
                   ),
                 ),
+                const SizedBox(height: 17),
                 controls,
               ],
             );
           },
         ),
       ),
+    );
+  }
+
+  Widget _buildHeading() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'CREATE YOUR MUSIC SHORT',
+          style: TextStyle(
+            color: accent,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.8,
+            fontSize: 11,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Transforma as tuas músicas em vídeos.',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 20,
+            height: 1.2,
+          ),
+        ),
+        const SizedBox(height: 5),
+        const Text(
+          'Prepara a capa, sincroniza as letras e cria o teu próximo Short.',
+          style: TextStyle(
+            color: muted,
+            fontSize: 11,
+            height: 1.5,
+          ),
+        ),
+      ],
     );
   }
 }
