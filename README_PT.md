@@ -1,42 +1,33 @@
-# KM Shorts — primeira etapa nativa
+# KM Shorts — editor nativo horizontal
 
-Este pacote substitui a camada Android/Flutter por uma base Android nativa em Kotlin + Jetpack Compose e apresenta uma simulação visual inicial.
+Esta versão substitui a demonstração visual incompleta por um editor Android nativo em Kotlin + Jetpack Compose.
 
-## O que já está nesta etapa
-- Pré-visualização vertical 9:16.
-- Capa circular dentro do disco desde o primeiro instante.
-- O mesmo disco desloca-se do centro para o topo após 1 segundo.
-- Título/artista passam da composição central para o cabeçalho superior.
-- A capa escolhida é também usada como fundo ampliado, desfocado e escurecido.
-- Letra demonstrativa e barra de progresso.
-- Escolha de uma imagem da galeria e controlos de reproduzir/pausar/reiniciar a simulação.
+## Orientação e composição
+- O editor abre em **horizontal (landscape)**.
+- Preview vertical 9:16 à esquerda e ferramentas de edição à direita.
+- O vídeo exportado mantém o formato vertical **1080 × 1920**, 30 fps, H.264 + AAC.
+- A preview e a exportação usam o mesmo renderer para manter o aspeto alinhado.
+- A capa surge dentro do disco circular desde o primeiro frame; ao fim de 1 segundo o disco e os metadados passam para o topo.
+- O título no cabeçalho é reduzido automaticamente para caber numa linha; o artista fica por baixo.
+- A capa também é usada como fundo ampliado, desfocado e escurecido, com movimento lento.
+- As letras deslocam-se continuamente na vertical; a linha ativa recebe destaque progressivo.
 
-## O que ainda NÃO está nesta etapa
-- Importação/reprodução da música.
-- Leitura de metadados.
-- Pesquisa/importação de letras sincronizadas.
-- Exportação MP4 1080x1920.
+## Funções incluídas
+1. Importar música através do seletor de ficheiros Android.
+2. Ler título, artista, álbum, duração e capa incorporada quando disponíveis.
+3. Escolher uma capa alternativa da galeria.
+4. Pesquisar letras no LRCLIB (`/api/get`, com fallback para `/api/search`).
+5. Importar ficheiros LRC ou TXT e editar o texto/tempos.
+6. Marcar manualmente o tempo de uma linha durante a reprodução.
+7. Escolher início e fim do excerto, ouvir, pausar, procurar e voltar ao início.
+8. Ver a preview sincronizada e ativar guias de zonas seguras (não exportadas).
+9. Gerar MP4 vertical e abrir a partilha Android.
 
-Essas funções serão portadas depois de validar a base e a composição visual.
+## Renderização
+A exportação usa AndroidX Media3 Transformer com uma imagem-base de 1080 × 1920, uma `CanvasOverlay` animada e uma faixa de áudio cortada ao excerto escolhido. Não grava o ecrã nem inclui botões ou controlos da aplicação no MP4.
 
-## Ficheiros incluídos
-Copiar os ficheiros mantendo exatamente os caminhos:
-- android/settings.gradle.kts
-- android/build.gradle.kts
-- android/gradle.properties
-- android/gradle/wrapper/gradle-wrapper.properties
-- android/app/build.gradle.kts
-- android/app/src/main/AndroidManifest.xml
-- android/app/src/main/kotlin/com/kabanamaster/km_shorts/km_shorts/MainActivity.kt
+## Instalação
+O ZIP contém a pasta `km_native_patch/`. Extrair o seu conteúdo para a raiz do repositório na branch `native-kotlin-compose`, mantendo os caminhos. Não substituir nem alterar a branch `main`.
 
-O ficheiro `assets/shorts_preview.html` original não é alterado. A branch `main` também não é alterada.
-
-## Ferramentas
-- Android Gradle Plugin 9.3.1
-- Gradle 9.5.0
-- Kotlin Compose plugin 2.4.20
-- Compose BOM 2026.12.00
-- JDK 17
-- compileSdk 37
-
-É necessário ter o Android SDK API 37 instalado no ambiente de compilação.
+## Nota de validação
+O código foi preparado para ser compilado pelo GitHub Actions. A compilação e a exportação em dispositivos reais ainda têm de ser confirmadas no workflow e testadas no telemóvel. Não considerar o APK validado antes de o workflow terminar com sucesso e de ser feita uma exportação de teste.

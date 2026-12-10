@@ -1,4 +1,3 @@
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -17,8 +16,8 @@ android {
         applicationId = "com.kabanamaster.km_shorts.km_shorts"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.1.0-native-preview"
+        versionCode = 5
+        versionName = "2.0.0-native-editor"
     }
 
     buildFeatures {
@@ -43,4 +42,11 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.media3:media3-common:1.6.1")
+    implementation("androidx.media3:media3-exoplayer:1.6.1")
+    implementation("androidx.media3:media3-transformer:1.6.1")
+    implementation("androidx.media3:media3-effect:1.6.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }

@@ -1,74 +1,82 @@
 package com.kabanamaster.km_shorts.km_shorts
 
+import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.sin
-import kotlin.math.cos
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.math.max
 
-private const val INTRO_MS = 1_000L
-private const val DEMO_DURATION_MS = 24_000L
 private val Accent = Color(0xFFCE91FF)
+private val Panel = Color(0xFF17151E)
+private val Muted = Color(0xFFAAA5B4)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,361 +84,350 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                KMShortsScreen()
+            MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Color(0xFF09090D), surface = Panel)) {
+                KMEditor()
             }
         }
     }
 }
 
 @Composable
-private fun KMShortsScreen() {
+private fun KMEditor() {
     val context = LocalContext.current
-    var coverUri by remember { mutableStateOf<Uri?>(null) }
-    var playing by remember { mutableStateOf(false) }
-    var elapsedMs by remember { mutableLongStateOf(0L) }
+    val scope = rememberCoroutineScope()
+    val player = remember { ExoPlayer.Builder(context).build() }
 
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
-        onResult = { uri ->
-            if (uri != null) coverUri = uri
-        }
-    )
+    var audioUri by remember { mutableStateOf<Uri?>(null) }
+    var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var title by remember { mutableStateOf("") }
+    var artist by remember { mutableStateOf("") }
+    var album by remember { mutableStateOf("") }
+    var audioName by remember { mutableStateOf("Nenhuma música selecionada") }
+    var lyricsText by remember { mutableStateOf("") }
+    var syncLineText by remember { mutableStateOf("") }
+    var lyricsStatus by remember { mutableStateOf("Importa uma música para procurar a letra no LRCLIB.") }
+    var totalMs by remember { mutableLongStateOf(1L) }
+    var startMs by remember { mutableLongStateOf(0L) }
+    var endMs by remember { mutableLongStateOf(1L) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var isSearching by remember { mutableStateOf(false) }
+    var isExporting by remember { mutableStateOf(false) }
+    var showSafeZones by remember { mutableStateOf(false) }
+    var exportMessage by remember { mutableStateOf("") }
 
-    val coverBitmap by produceState<ImageBitmap?>(initialValue = null, coverUri) {
-        value = if (coverUri == null) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(coverUri!!)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+    val duration = max(1000L, totalMs)
+    val parsedLyrics = remember(lyricsText, startMs, endMs) { LyricsParser.parse(lyricsText, startMs, endMs) }
+    val relativePosition = (positionMs - startMs).coerceIn(0L, max(1L, endMs - startMs))
+
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) { }
+                player.pause()
+                audioUri = uri
+                val info = withContext(Dispatchers.IO) { readAudioInfo(context, uri) }
+                title = info.title
+                artist = info.artist
+                album = info.album
+                audioName = info.name
+                totalMs = info.durationMs.coerceAtLeast(1000L)
+                startMs = 0L
+                endMs = totalMs
+                positionMs = 0L
+                coverBitmap = info.cover
+                lyricsText = ""
+                player.setMediaItem(MediaItem.fromUri(uri))
+                player.prepare()
+                player.seekTo(0L)
+                lyricsStatus = if (artist.isNotBlank()) "A procurar letra sincronizada..." else "Confirma o artista para procurar a letra."
+                if (title.isNotBlank() && artist.isNotBlank()) {
+                    isSearching = true
+                    searchLyrics(title, artist, album, totalMs) { text, status ->
+                        lyricsText = text
+                        lyricsStatus = status
+                    }
+                    isSearching = false
                 }
             }
         }
     }
-
-    LaunchedEffect(playing) {
-        while (playing) {
-            delay(16L)
-            elapsedMs = (elapsedMs + 16L).coerceAtMost(DEMO_DURATION_MS)
-            if (elapsedMs >= DEMO_DURATION_MS) playing = false
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            coverBitmap = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val original = BitmapFactory.decodeStream(input)
+                    original?.let { scaleBitmap(it, 1400) }
+                }
+            }
+        }
+    }
+    val lyricsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val content = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }
+                lyricsText = content
+                lyricsStatus = if (LyricsParser.containsTimestamps(content)) "Letra LRC importada com tempos." else "Letra TXT importada. Os tempos serão distribuídos pelo excerto."
+            } catch (_: Exception) { lyricsStatus = "Não foi possível ler o ficheiro de letras." }
         }
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF08080D)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "KM SHORTS · TESTE VISUAL NATIVO",
-                color = Color.White.copy(alpha = 0.72f),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(12.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                ShortPreview(
-                    cover = coverBitmap,
-                    title = "Nome da Música",
-                    artist = "Nome do Artista",
-                    elapsedMs = elapsedMs,
-                    playing = playing
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = { imagePicker.launch("image/*") },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF292532))
-                ) {
-                    Text("Escolher capa")
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener); player.release() }
+    }
+    LaunchedEffect(player, audioUri, startMs, endMs) {
+        while (true) {
+            if (audioUri != null) {
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+                if (player.isPlaying && positionMs >= endMs) {
+                    player.pause()
+                    player.seekTo(startMs)
+                    positionMs = startMs
                 }
-                Button(
-                    onClick = {
-                        if (playing) {
-                            playing = false
-                        } else {
-                            if (elapsedMs >= DEMO_DURATION_MS) elapsedMs = 0L
-                            playing = true
+            }
+            delay(100L)
+        }
+    }
+
+    val canExport = audioUri != null && coverBitmap != null && title.isNotBlank() && artist.isNotBlank() && parsedLyrics.isNotEmpty() && endMs > startMs && !isExporting
+
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF09090D)) {
+        Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(0.82f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("KM SHORTS", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    Text("PREVIEW 9:16", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxHeight().aspectRatio(9f / 16f),
+                        factory = { PreviewView(it) },
+                        update = { view ->
+                            view.renderer = ShortVisualRenderer(coverBitmap, title, artist, parsedLyrics, max(1000L, endMs-startMs), showSafeZones)
+                            view.elapsedMs = relativePosition
+                            view.invalidate()
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
-                ) {
-                    Text(if (playing) "Pausar" else "Reproduzir", color = Color(0xFF17111F))
+                    )
                 }
-                Button(
-                    onClick = {
-                        playing = false
-                        elapsedMs = 0L
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF292532))
-                ) {
-                    Text("Reiniciar")
-                }
+                Text("O vídeo final é exportado sem controlos ou elementos da aplicação.", color = Muted, fontSize = 10.sp)
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "A introdução dura 1 segundo. Esta etapa testa apenas a composição visual; o áudio e a exportação serão ligados nas etapas seguintes.",
-                color = Color.White.copy(alpha = 0.55f),
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center
-            )
+
+            Column(Modifier.weight(1.18f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("EDITOR DE VÍDEO MUSICAL", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                        Text("Prepara o excerto, sincroniza a letra e gera o Short.", color = Muted, fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = {
+                        player.pause(); audioUri = null; coverBitmap = null; title = ""; artist = ""; album = ""; audioName = "Nenhuma música selecionada"; lyricsText = ""; syncLineText = ""; totalMs = 1L; startMs = 0L; endMs = 1L; positionMs = 0L; lyricsStatus = "Importa uma música para procurar a letra no LRCLIB."; exportMessage = ""
+                    }) { Text("Novo", fontSize = 11.sp) }
+                }
+
+                SectionCard("1 · MÚSICA E CAPA") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = { audioPicker.launch(arrayOf("audio/*")) }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Escolher música", color = Color(0xFF17111F), fontSize = 12.sp) }
+                        OutlinedButton(onClick = { coverPicker.launch("image/*") }) { Text(if (coverBitmap == null) "Escolher capa" else "Alterar capa", fontSize = 12.sp) }
+                    }
+                    Text(audioName, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Título da música") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = artist, onValueChange = { artist = it }, label = { Text("Artista") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (album.isNotBlank()) Text("Álbum: $album", color = Muted, fontSize = 10.sp)
+                }
+
+                SectionCard("2 · LETRAS E SINCRONIZAÇÃO") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            if (title.isBlank() || artist.isBlank()) lyricsStatus = "Preenche o título e o artista antes da pesquisa."
+                            else scope.launch {
+                                isSearching = true
+                                searchLyrics(title, artist, album, totalMs) { text, status -> lyricsText = text; lyricsStatus = status }
+                                isSearching = false
+                            }
+                        }, enabled = !isSearching, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                            if (isSearching) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black) else Text("Pesquisar LRCLIB", color = Color(0xFF17111F), fontSize = 11.sp)
+                        }
+                        OutlinedButton(onClick = { lyricsPicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }) { Text("Importar LRC / TXT", fontSize = 11.sp) }
+                    }
+                    Text(lyricsStatus, color = Muted, fontSize = 10.sp)
+                    OutlinedTextField(value = lyricsText, onValueChange = { lyricsText = it; lyricsStatus = "Letra editável. As linhas sem tempos recebem tempos aproximados." }, label = { Text("Letra (podes editar os tempos [mm:ss.xx])") }, modifier = Modifier.fillMaxWidth().height(132.dp), minLines = 4, maxLines = 7)
+                    Text("${parsedLyrics.size} linhas sincronizadas no excerto", color = if (parsedLyrics.isNotEmpty()) Accent else Muted, fontSize = 10.sp)
+                    OutlinedTextField(value = syncLineText, onValueChange = { syncLineText = it }, label = { Text("Escrever próxima linha para sincronizar") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(onClick = {
+                        if (syncLineText.isNotBlank() && audioUri != null) {
+                            val relative = (player.currentPosition - startMs).coerceIn(0L, max(0L, endMs-startMs))
+                            val stamp = "[%02d:%02d.%02d]".format(relative/60000L, (relative/1000L)%60L, (relative%1000L)/10L)
+                            lyricsText = (lyricsText.trimEnd() + "\n" + stamp + syncLineText.trim()).trimStart()
+                            syncLineText = ""
+                            lyricsStatus = "Tempo marcado na posição atual da música."
+                        } else lyricsStatus = "Escreve a linha e reproduz a música até ao momento certo."
+                    }, enabled = audioUri != null) { Text("Marcar tempo na posição atual", fontSize = 11.sp) }
+                }
+
+                SectionCard("3 · ESCOLHER PARTE DA MÚSICA") {
+                    Text("Início  ${formatTime(startMs)}     Fim  ${formatTime(endMs)}     Duração  ${formatTime(endMs-startMs)}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    RangeSlider(
+                        value = (startMs.toFloat().coerceIn(0f, duration.toFloat()))..(endMs.toFloat().coerceIn(1f, duration.toFloat())),
+                        onValueChange = { range ->
+                            val newStart = range.start.toLong().coerceIn(0L, (duration - 1000L).coerceAtLeast(0L))
+                            val newEnd = range.end.toLong().coerceIn((newStart + 1000L).coerceAtMost(duration), duration)
+                            startMs = newStart; endMs = newEnd
+                            if (positionMs !in startMs..endMs) positionMs = startMs
+                        },
+                        valueRange = 0f..duration.toFloat(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Posição  ${formatTime(relativePosition)} / ${formatTime(endMs-startMs)}", color = Muted, fontSize = 10.sp)
+                    Slider(value = relativePosition.toFloat().coerceIn(0f, max(1f,(endMs-startMs).toFloat())), onValueChange = { player.seekTo(startMs + it.toLong()); positionMs = startMs + it.toLong() }, valueRange = 0f..max(1f,(endMs-startMs).toFloat()), modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = {
+                            if (audioUri == null) return@Button
+                            if (player.isPlaying) player.pause() else {
+                                if (player.currentPosition < startMs || player.currentPosition >= endMs) player.seekTo(startMs)
+                                player.play()
+                            }
+                        }, enabled = audioUri != null, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(if (isPlaying) "Pausar" else "Reproduzir", color = Color(0xFF17111F), fontSize = 11.sp) }
+                        OutlinedButton(onClick = { player.pause(); player.seekTo(startMs); positionMs = startMs }) { Text("Voltar ao início", fontSize = 11.sp) }
+                        Spacer(Modifier.weight(1f))
+                        Text("Intro visual: 1 segundo", color = Muted, fontSize = 10.sp)
+                    }
+                }
+
+                SectionCard("4 · PRÉ-VISUALIZAÇÃO E GERAÇÃO") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Mostrar zonas seguras", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Switch(checked = showSafeZones, onCheckedChange = { showSafeZones = it })
+                    }
+                    Text("As zonas seguras servem apenas de guia e não aparecem no MP4.", color = Muted, fontSize = 10.sp)
+                    Button(
+                        onClick = {
+                            val uri = audioUri ?: return@Button
+                            val cover = coverBitmap ?: return@Button
+                            scope.launch {
+                                isExporting = true; exportMessage = "A preparar vídeo 1080 × 1920..."; player.pause()
+                                try {
+                                    val file = ShortVideoExporter.export(context, uri, cover, title, artist, parsedLyrics, startMs, endMs)
+                                    val shareUri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                                    val send = Intent(Intent.ACTION_SEND).apply { type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, shareUri); putExtra(Intent.EXTRA_TITLE, "KM Shorts"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                                    context.startActivity(Intent.createChooser(send, "Partilhar KM Shorts"))
+                                    exportMessage = "MP4 criado com sucesso."
+                                } catch (e: Exception) {
+                                    exportMessage = "Erro na geração: ${e.message ?: "não foi possível criar o MP4"}"
+                                } finally { isExporting = false }
+                            }
+                        }, enabled = canExport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                    ) {
+                        if (isExporting) CircularProgressIndicator(Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
+                        else Text("GERAR VÍDEO MP4 · 1080 × 1920", color = Color(0xFF17111F), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    if (!canExport && !isExporting) Text("Para gerar: música, capa, título, artista e letra são obrigatórios.", color = Muted, fontSize = 10.sp)
+                    if (exportMessage.isNotBlank()) Text(exportMessage, color = if (exportMessage.startsWith("Erro")) Color(0xFFFF8C8C) else Accent, fontSize = 10.sp)
+                }
+                Spacer(Modifier.height(10.dp))
+            }
         }
     }
 }
 
 @Composable
-private fun ShortPreview(
-    cover: ImageBitmap?,
-    title: String,
-    artist: String,
-    elapsedMs: Long,
-    playing: Boolean
-) {
-    val transitionTarget = if (elapsedMs >= INTRO_MS) 1f else 0f
-    val transition by animateFloatAsState(
-        targetValue = transitionTarget,
-        animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
-        label = "intro-to-header"
-    )
-    val progress = (elapsedMs.toFloat() / DEMO_DURATION_MS).coerceIn(0f, 1f)
-    val backgroundDrift = sin(elapsedMs.toFloat() / 5_000f)
-    val backgroundDriftY = cos(elapsedMs.toFloat() / 6_000f)
-    val activeLyric = when {
-        elapsedMs < 1_000L -> -1
-        elapsedMs < 4_000L -> 0
-        elapsedMs < 7_000L -> 1
-        elapsedMs < 10_000L -> 2
-        elapsedMs < 13_000L -> 3
-        elapsedMs < 17_000L -> 4
-        else -> 5
+private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text(title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
+        content()
     }
+}
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(9f / 16f)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFF0B0A10))
-    ) {
-        val w = maxWidth
-        val h = maxHeight
-        val discSize = lerp(w * 0.58f, w * 0.34f, transition)
-        val discX = lerp((w - w * 0.58f) / 2f, w * 0.06f, transition)
-        val discY = lerp(h * 0.272f, w * 0.14f, transition)
-
-        // O fundo usa sempre a mesma imagem da capa, ampliada, desfocada e escurecida.
-        if (cover != null) {
-            Image(
-                bitmap = cover,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.28f
-                        scaleY = 1.28f
-                        translationX = if (playing) 18f * backgroundDrift else 0f
-                        translationY = if (playing) 18f * backgroundDriftY else 0f
-                    }
-                    .blur(34.dp)
-            )
-        } else {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF54294D), Color(0xFF25204A), Color(0xFF11111B))
-                        )
-                    )
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.58f),
-                        0.52f to Color.Black.copy(alpha = 0.48f),
-                        1f to Color.Black.copy(alpha = 0.76f)
-                    )
-                )
-        )
-
-        // Disco único: começa ao centro e desloca-se para a posição superior do HTML.
-        Box(
-            modifier = Modifier
-                .offset(x = discX, y = discY)
-                .size(discSize)
-                .graphicsLayer {
-                    rotationZ = if (playing && transition > 0.98f) elapsedMs / 44.444f else 0f
-                }
-                .clip(CircleShape)
-                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)), CircleShape)
-                .background(Color(0xFF16131D)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (cover != null) {
-                Image(
-                    bitmap = cover,
-                    contentDescription = "Capa da música",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.sweepGradient(
-                                listOf(Color(0xFFFF4D6D), Color(0xFFFFB347), Color(0xFF7B2FF7), Color(0xFFFF4D6D))
-                            )
-                        )
-                )
-            }
-            // Furo central e anéis subtis para que a capa pareça impressa num disco de vinil.
-            Box(
-                Modifier
-                    .fillMaxSize(0.82f)
-                    .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
-            )
-            Box(
-                Modifier
-                    .size(discSize * 0.105f)
-                    .clip(CircleShape)
-                    .background(Color(0xFF09090D))
-                    .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
-            )
-        }
-
-        // Título central da introdução; desaparece enquanto o cabeçalho aparece no topo.
-        Column(
-            modifier = Modifier
-                .offset(y = h * 0.272f + w * 0.58f + w * 0.075f)
-                .fillMaxWidth()
-                .padding(horizontal = w * 0.06f)
-                .alpha(1f - transition),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.075f).toSp() },
-                textAlign = TextAlign.Center,
-                lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.082f).toSp() }
-            )
-            Spacer(Modifier.height(w * 0.025f))
-            Text(
-                text = artist,
-                color = Color.White.copy(alpha = 0.78f),
-                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.043f).toSp() },
-                textAlign = TextAlign.Center
-            )
-        }
-
-        // Metadados na posição superior, tal como a composição de referência.
-        Column(
-            modifier = Modifier
-                .offset(x = w * 0.45f, y = w * 0.21f)
-                .width(w * 0.49f)
-                .alpha(transition),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.082f).toSp() },
-                lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.09f).toSp() }
-            )
-            Spacer(Modifier.height(w * 0.018f))
-            Text(
-                text = artist,
-                color = Color.White.copy(alpha = 0.76f),
-                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.041f).toSp() }
-            )
-            Spacer(Modifier.height(w * 0.035f))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.22f))
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(progress)
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                )
-            }
-        }
-
-        val lyricLines = listOf(
-            "A noite chama por nós",
-            "E a cidade acende devagar",
-            "Deixa a música levar",
-            "Cada momento fica aqui",
-            "Não quero parar agora",
-            "Até o sol voltar a nascer"
-        )
-        Column(
-            modifier = Modifier
-                .offset(y = w * 0.58f)
-                .fillMaxWidth()
-                .height(h - w)
-                .padding(horizontal = w * 0.07f)
-                .alpha(transition),
-            verticalArrangement = Arrangement.Center
-        ) {
-            lyricLines.forEachIndexed { index, line ->
-                Text(
-                    text = line,
-                    color = when {
-                        index == activeLyric -> Color.White
-                        index < activeLyric -> Color.White.copy(alpha = 0.22f)
-                        else -> Color.White.copy(alpha = 0.38f)
-                    },
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = with(androidx.compose.ui.platform.LocalDensity.current) {
-                        (w * if (index == activeLyric) 0.066f else 0.061f).toSp()
-                    },
-                    lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.073f).toSp() },
-                    modifier = Modifier.padding(vertical = w * 0.018f)
-                )
-            }
-        }
-
-        if (elapsedMs < INTRO_MS) {
-            Text(
-                text = "INTRO · 1,0 s",
-                color = Color.White.copy(alpha = 0.42f),
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp)
-            )
-        }
+private class PreviewView(context: android.content.Context) : android.view.View(context) {
+    var renderer: ShortVisualRenderer? = null
+    var elapsedMs: Long = 0L
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        renderer?.draw(canvas, elapsedMs)
     }
+}
+
+private data class AudioInfo(val title: String, val artist: String, val album: String, val name: String, val durationMs: Long, val cover: Bitmap?)
+
+private fun readAudioInfo(context: android.content.Context, uri: Uri): AudioInfo {
+    val retriever = MediaMetadataRetriever()
+    var title = ""; var artist = ""; var album = ""; var duration = 1L; var cover: Bitmap? = null
+    try {
+        retriever.setDataSource(context, uri)
+        title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty()
+        artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty()
+        album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty()
+        duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 1L
+        cover = retriever.embeddedPicture?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { scaleBitmap(it, 1400) } }
+    } catch (_: Exception) { } finally { try { retriever.release() } catch (_: Exception) { } }
+    var name = "Ficheiro de áudio"
+    try { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name } } catch (_: Exception) { }
+    if (title.isBlank()) title = name.substringBeforeLast('.', name)
+    return AudioInfo(title, artist, album, name, duration.coerceAtLeast(1000L), cover)
+}
+
+private fun scaleBitmap(source: Bitmap, maxSide: Int): Bitmap {
+    val ratio = minOf(1f, maxSide.toFloat() / maxOf(source.width, source.height))
+    if (ratio >= 1f) return source
+    val scaled = Bitmap.createScaledBitmap(source, (source.width*ratio).toInt().coerceAtLeast(1), (source.height*ratio).toInt().coerceAtLeast(1), true)
+    if (scaled !== source) source.recycle()
+    return scaled
+}
+
+private suspend fun searchLyrics(
+    title: String, artist: String, album: String, durationMs: Long,
+    onResult: (String, String) -> Unit
+) = withContext(Dispatchers.IO) {
+    try {
+        val query = buildString {
+            append("track_name=").append(enc(title))
+            append("&artist_name=").append(enc(artist))
+            if (album.isNotBlank()) append("&album_name=").append(enc(album))
+            if (durationMs > 1000L) append("&duration=").append(durationMs/1000L)
+        }
+        var response = httpGet("https://lrclib.net/api/get?$query")
+        var track: JSONObject? = if (response.first == 200) JSONObject(response.second) else null
+        if (track == null && response.first == 404) {
+            response = httpGet("https://lrclib.net/api/search?q=${enc("$title $artist")}")
+            if (response.first == 200) {
+                val results = JSONArray(response.second)
+                if (results.length() > 0) track = results.getJSONObject(0)
+            }
+        }
+        val synced = track?.optString("syncedLyrics").orEmpty().trim()
+        val plain = track?.optString("plainLyrics").orEmpty().trim()
+        withContext(Dispatchers.Main) {
+            when {
+                synced.isNotBlank() -> onResult(synced, "Letra sincronizada encontrada no LRCLIB.")
+                plain.isNotBlank() -> onResult(plain, "Letra encontrada sem tempos. Os tempos serão distribuídos pelo excerto.")
+                else -> onResult("", "Não encontrei a letra. Importa um ficheiro LRC/TXT ou escreve a letra manualmente.")
+            }
+        }
+    } catch (_: Exception) {
+        withContext(Dispatchers.Main) { onResult("", "Erro ao contactar LRCLIB. Verifica a ligação e tenta novamente.") }
+    }
+}
+
+private fun httpGet(address: String): Pair<Int, String> {
+    val connection = URL(address).openConnection() as HttpURLConnection
+    connection.connectTimeout = 20000; connection.readTimeout = 20000
+    connection.setRequestProperty("User-Agent", "KM Shorts/2.0")
+    return try {
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        code to (stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+    } finally { connection.disconnect() }
+}
+
+private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+private fun formatTime(ms: Long): String {
+    val total = (ms.coerceAtLeast(0L)/1000L).toInt()
+    return "%02d:%02d".format(total/60, total%60)
 }
