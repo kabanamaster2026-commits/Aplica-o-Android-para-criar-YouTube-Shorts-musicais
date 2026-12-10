@@ -21,9 +21,10 @@ jobs:
         with:
           ref: native-kotlin-compose
 
-      - name: Extract project ZIP
+      - name: Extract Android project
         run: |
           unzip -o km_shorts_native_primeira_etapa.zip
+          rm -rf km_native_patch/.github
           cp -R km_native_patch/. .
           rm -rf km_native_patch
 
