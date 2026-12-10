@@ -19,6 +19,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
+import kotlin.math.ceil
 
 class MainActivity : FlutterActivity() {
 
@@ -113,7 +114,7 @@ class MainActivity : FlutterActivity() {
         renderResult = result
         renderFps = fps
 
-        totalFrames = kotlin.math.ceil(duration * fps)
+        totalFrames = ceil(duration * fps)
             .toInt()
             .coerceAtLeast(1)
 
@@ -151,9 +152,11 @@ class MainActivity : FlutterActivity() {
 
             renderWebView = webView
 
-            webView.setBackgroundColor(Color.rgb(11, 10, 16))
+            webView.setBackgroundColor(Color.rgb(5, 5, 9))
             webView.settings.javaScriptEnabled = true
             webView.settings.domStorageEnabled = true
+
+            // Mantém a renderização por software para a captura do WebView.
             webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
 
             webView.layoutParams = FrameLayout.LayoutParams(
@@ -187,12 +190,13 @@ class MainActivity : FlutterActivity() {
                 ) {
                     super.onPageFinished(view, url)
 
+                    if (renderWebView !== webView) return
+
                     val encoded = Base64.encodeToString(
                         dataJson.toByteArray(Charsets.UTF_8),
                         Base64.NO_WRAP
                     )
 
-                    // Preserva corretamente acentos e caracteres especiais.
                     val javascript =
                         "window.kmSetData(JSON.parse(" +
                         "decodeURIComponent(escape(atob('$encoded')))" +
@@ -250,6 +254,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /*
+     * CAPTURA DOS FOTOGRAMAS
+     *
+     * Cada fotograma é calculado com base no tempo real do vídeo.
+     * Depois de atualizar o HTML, aguardamos dois ciclos de desenho
+     * antes de capturar a imagem.
+     */
+
     private fun captureNextFrame() {
         val webView = renderWebView ?: return
 
@@ -264,75 +276,100 @@ class MainActivity : FlutterActivity() {
             "window.kmRenderFrame($seconds);"
         ) {
 
+            if (renderWebView !== webView) return@evaluateJavascript
+
+            // Primeiro ciclo: permite atualizar o layout.
             webView.postOnAnimation {
 
                 if (renderWebView !== webView) {
                     return@postOnAnimation
                 }
 
-                try {
-                    val bitmap = Bitmap.createBitmap(
-                        renderWidth * 3,
-                        renderHeight * 3,
-                        Bitmap.Config.ARGB_8888
-                    )
+                // Segundo ciclo: permite concluir o desenho visual.
+                webView.postOnAnimation {
 
-                    val canvas = Canvas(bitmap)
-                    canvas.drawColor(Color.rgb(11, 10, 16))
-                    canvas.scale(3f, 3f)
-
-                    webView.draw(canvas)
-
-                    val frameNumber =
-                        currentFrame.toString().padStart(6, '0')
-
-                    val outputFile = File(
-                        frameDirectory,
-                        "frame_$frameNumber.jpg"
-                    )
-
-                    val frameIndex = currentFrame
-
-                    renderExecutor.execute {
-                        try {
-                            FileOutputStream(outputFile).use { stream ->
-                                bitmap.compress(
-                                    Bitmap.CompressFormat.JPEG,
-                                    92,
-                                    stream
-                                )
-                            }
-
-                            bitmap.recycle()
-
-                            mainHandler.post {
-                                if (renderWebView === webView) {
-                                    currentFrame = frameIndex + 1
-                                    captureNextFrame()
-                                }
-                            }
-
-                        } catch (e: Exception) {
-                            bitmap.recycle()
-
-                            mainHandler.post {
-                                finishWithError(
-                                    "FRAME_WRITE_ERROR",
-                                    e.message ?: "Erro ao guardar uma imagem."
-                                )
-                            }
-                        }
+                    if (renderWebView !== webView) {
+                        return@postOnAnimation
                     }
 
-                } catch (e: Exception) {
-                    finishWithError(
-                        "FRAME_CAPTURE_ERROR",
-                        e.message ?: "Erro ao capturar uma imagem."
-                    )
+                    captureCurrentFrame(webView)
                 }
             }
         }
     }
+
+    /*
+     * DESENHAR E GUARDAR A IMAGEM
+     */
+
+    private fun captureCurrentFrame(webView: WebView) {
+        if (renderWebView !== webView) return
+
+        try {
+            val bitmap = Bitmap.createBitmap(
+                renderWidth * 3,
+                renderHeight * 3,
+                Bitmap.Config.ARGB_8888
+            )
+
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.rgb(5, 5, 9))
+            canvas.scale(3f, 3f)
+
+            webView.draw(canvas)
+
+            val frameNumber =
+                currentFrame.toString().padStart(6, '0')
+
+            val outputFile = File(
+                frameDirectory,
+                "frame_$frameNumber.jpg"
+            )
+
+            val frameIndex = currentFrame
+
+            renderExecutor.execute {
+                try {
+                    FileOutputStream(outputFile).use { stream ->
+                        bitmap.compress(
+                            Bitmap.CompressFormat.JPEG,
+                            95,
+                            stream
+                        )
+                    }
+
+                    bitmap.recycle()
+
+                    mainHandler.post {
+                        if (renderWebView === webView) {
+                            currentFrame = frameIndex + 1
+                            captureNextFrame()
+                        }
+                    }
+
+                } catch (e: Exception) {
+                    bitmap.recycle()
+
+                    mainHandler.post {
+                        finishWithError(
+                            "FRAME_WRITE_ERROR",
+                            e.message ?: "Erro ao guardar uma imagem."
+                        )
+                    }
+                }
+            }
+
+        } catch (e: Exception) {
+            finishWithError(
+                "FRAME_CAPTURE_ERROR",
+                e.message ?: "Erro ao capturar uma imagem."
+            )
+        }
+    }
+
+    /*
+     * TERMINAR RENDERIZAÇÃO
+     */
 
     private fun finishRendering() {
         val path = frameDirectory?.absolutePath
@@ -353,6 +390,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /*
+     * ERROS
+     */
+
     private fun finishWithError(
         code: String,
         message: String
@@ -364,6 +405,10 @@ class MainActivity : FlutterActivity() {
 
         result?.error(code, message, null)
     }
+
+    /*
+     * CANCELAR EXPORTAÇÃO
+     */
 
     private fun cancelFrameRendering() {
         cleanWebView()
@@ -380,6 +425,10 @@ class MainActivity : FlutterActivity() {
             null
         )
     }
+
+    /*
+     * LIMPEZA
+     */
 
     private fun cleanWebView() {
         mainHandler.removeCallbacksAndMessages(null)
