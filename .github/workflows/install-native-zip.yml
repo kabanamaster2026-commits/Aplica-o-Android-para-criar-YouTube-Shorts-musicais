@@ -1,12 +1,8 @@
 
-name: Install native Kotlin project from ZIP
+name: Install native Kotlin Compose project
 
-'on':
+on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'km_shorts_native_primeira_etapa.zip'
-      - '.github/workflows/install-native-zip.yml'
 
 permissions:
   contents: write
@@ -16,26 +12,54 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout branch
+      - name: Checkout selected branch
         uses: actions/checkout@v4
         with:
-          ref: native-kotlin-compose
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
 
-      - name: Extract Android project
+      - name: Check and extract ZIP
         run: |
-          unzip -o km_shorts_native_primeira_etapa.zip
-          rm -rf km_native_patch/.github
-          cp -R km_native_patch/. .
-          rm -rf km_native_patch
+          set -e
 
-      - name: Commit extracted files
+          ZIP_FILE="KMShortsNative_GitHub.zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERRO: Não foi encontrado $ZIP_FILE na raiz."
+            exit 1
+          fi
+
+          mkdir -p /tmp/kmshorts
+
+          unzip -q "$ZIP_FILE" -d /tmp/kmshorts
+
+          SOURCE="/tmp/kmshorts/native-kotlin-compose"
+
+          if [ ! -f "$SOURCE/settings.gradle.kts" ]; then
+            echo "ERRO: A estrutura do projeto Kotlin não está correta."
+            find /tmp/kmshorts -maxdepth 3 -type f
+            exit 1
+          fi
+
+          mkdir -p native-kotlin-compose
+
+          cp -R "$SOURCE/." native-kotlin-compose/
+
+          rm "$ZIP_FILE"
+
+      - name: Commit native project
         run: |
+          set -e
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .
+
+          git add native-kotlin-compose
+          git add -u
+
           if git diff --cached --quiet; then
-            echo "No changes to commit"
+            echo "Não existem alterações para guardar."
           else
             git commit -m "Install native Kotlin Compose project"
-            git push origin HEAD:native-kotlin-compose
+            git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
