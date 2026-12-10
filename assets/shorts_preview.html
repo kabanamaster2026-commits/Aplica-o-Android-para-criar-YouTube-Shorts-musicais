@@ -497,7 +497,7 @@ h1 {
   pointer-events:none;
 }
 
-/* EXPORTAÇÃO: SEM ANIMAÇÕES DEPENDENTES DO RELÓGIO */
+/* EXPORTAÇÃO CONTROLADA */
 
 .stage.rendering *,
 .stage.rendering *::before,
@@ -505,13 +505,6 @@ h1 {
   animation:none!important;
   transition:none!important;
   scroll-behavior:auto!important;
-}
-
-.stage.rendering .disc,
-.stage.rendering .blob,
-.stage.rendering .particle,
-.stage.rendering .light-ring {
-  animation:none!important;
 }
 
 </style>
@@ -585,6 +578,27 @@ var $ = function(id) {
 var lines = $("lines");
 var stage = $("stage");
 
+/* FUNÇÕES DE ANIMAÇÃO */
+
+function clamp01(value) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function smooth(value) {
+  var x = clamp01(value);
+  return x * x * (3 - 2 * x);
+}
+
+function alternateProgress(seconds, duration) {
+  var cycle = (seconds % (duration * 2) + duration * 2) % (duration * 2);
+
+  if (cycle <= duration) {
+    return smooth(cycle / duration);
+  }
+
+  return 1 - smooth((cycle - duration) / duration);
+}
+
 /* CONSTRUIR AS LINHAS DAS LETRAS */
 
 function renderLines() {
@@ -646,7 +660,7 @@ function updateProgress() {
     ) + "%";
 }
 
-/* ESTADO VISUAL */
+/* ESTADO VISUAL NORMAL */
 
 function show() {
   updateLyrics();
@@ -818,15 +832,39 @@ window.kmSetData = function(data) {
   });
 };
 
+/* LIMPAR ESTILOS DE EXPORTAÇÃO */
+
+function clearRenderStyles() {
+  [
+    "disc",
+    "blob1",
+    "blob2",
+    "blob3",
+    "lightRing",
+    "introCard",
+    "introCover",
+    "top",
+    "lyr"
+  ].forEach(function(id) {
+    $(id).style.transform = "";
+    $(id).style.opacity = "";
+  });
+
+  Array.prototype.forEach.call(
+    document.querySelectorAll(".particle"),
+    function(el) {
+      el.style.transform = "";
+      el.style.opacity = "";
+    }
+  );
+}
+
 /* REPRODUÇÃO NORMAL */
 
 window.kmSetPlayback = function(seconds, isPlaying) {
   stage.classList.remove("rendering");
 
-  $("disc").style.transform = "";
-  $("blob1").style.transform = "";
-  $("blob2").style.transform = "";
-  $("blob3").style.transform = "";
+  clearRenderStyles();
 
   t = Math.max(0, Number(seconds) || 0);
   playing = !!isPlaying;
@@ -843,39 +881,123 @@ window.kmRenderFrame = function(seconds) {
 
   stage.classList.add("rendering");
 
-  stage.classList.toggle(
-    "intro-done",
-    t >= INTRO
-  );
+  var introProgress = clamp01(t / INTRO);
+  var introExit = smooth((t - INTRO) / 1);
+  var introScale = smooth((t - INTRO) / 1.1);
+  var topProgress = smooth((t - INTRO) / .9);
+  var coverProgress = smooth(t / 1.2);
 
-  var afterIntro = Math.max(0, t - INTRO);
+  /*
+   * INTRODUÇÃO
+   * A capa aparece progressivamente.
+   * O cartão desaparece suavemente quando começa a música.
+   */
 
-  var rotation = afterIntro * 360 / 16;
+  $("introCover").style.opacity = coverProgress;
+
+  $("introCover").style.transform =
+    "translateY(" + (8 * (1 - coverProgress)) + "cqw) " +
+    "scale(" + (.88 + .12 * coverProgress) + ")";
+
+  $("introCard").style.opacity = 1 - introExit;
+
+  $("introCard").style.transform =
+    "scale(" + (1 + .06 * introScale) + ")";
+
+  /*
+   * ENTRADA DO TOPO E DAS LETRAS
+   */
+
+  $("top").style.opacity = topProgress;
+
+  $("top").style.transform =
+    "translateY(" + (5 * (1 - topProgress)) + "cqw)";
+
+  $("lyr").style.opacity = topProgress;
+
+  $("lyr").style.transform =
+    "translateY(" + (6 * (1 - topProgress)) + "cqw)";
+
+  /*
+   * DISCO
+   */
+
+  var rotation = t * 360 / 16;
 
   $("disc").style.transform =
     "rotate(" + rotation + "deg)";
 
-  var p1 = Math.sin(t * Math.PI * 2 / 15);
-  var p2 = Math.sin(t * Math.PI * 2 / 19);
-  var p3 = Math.sin(t * Math.PI * 2 / 17);
+  /*
+   * GRADIENTES DESFOCADOS
+   * Movimento calculado a partir do tempo do vídeo.
+   */
+
+  var p1 = alternateProgress(t, 15);
+  var p2 = alternateProgress(t, 19);
+  var p3 = alternateProgress(t, 17);
 
   $("blob1").style.transform =
     "translate(" +
-    (17.5 + 17.5 * p1) + "cqw," +
-    (12.5 + 12.5 * p1) + "cqw) " +
-    "scale(" + (1.1 + .1 * p1) + ")";
+    (35 * p1) + "cqw," +
+    (25 * p1) + "cqw) " +
+    "scale(" + (1 + .2 * p1) + ")";
 
   $("blob2").style.transform =
     "translate(" +
-    (-17.5 - 17.5 * p2) + "cqw," +
-    (-12.5 - 12.5 * p2) + "cqw) " +
+    (-35 * p2) + "cqw," +
+    (-25 * p2) + "cqw) " +
     "scale(" + (1 - .1 * p2) + ")";
 
   $("blob3").style.transform =
     "translate(" +
-    (17.5 + 17.5 * p3) + "cqw," +
-    (-12.5 - 12.5 * p3) + "cqw) " +
-    "scale(" + (1.1 + .1 * p3) + ")";
+    (35 * p3) + "cqw," +
+    (-25 * p3) + "cqw) " +
+    "scale(" + (1 + .2 * p3) + ")";
+
+  /*
+   * ANEL DE LUZ
+   */
+
+  var ringProgress = alternateProgress(t, 8);
+
+  $("lightRing").style.transform =
+    "scale(" + (1 + .16 * ringProgress) + ")";
+
+  $("lightRing").style.opacity =
+    1 - (.6 * ringProgress);
+
+  /*
+   * PARTÍCULAS
+   * Reproduz os movimentos individuais das seis partículas.
+   */
+
+  var particleDelays = [2, 5, 3, 6, 1, 4];
+
+  var particles = document.querySelectorAll(".particle");
+
+  Array.prototype.forEach.call(
+    particles,
+    function(el, index) {
+      var elapsed = t + particleDelays[index];
+      var progress = alternateProgress(elapsed, 9);
+
+      el.style.transform =
+        "translateY(" + (-5 * progress) + "cqw) " +
+        "scale(" + (1 + .7 * progress) + ")";
+
+      el.style.opacity =
+        .2 + (.35 * progress);
+    }
+  );
+
+  /*
+   * LETRAS E BARRA DE PROGRESSO
+   */
+
+  stage.classList.toggle(
+    "intro-done",
+    t >= INTRO
+  );
 
   updateLyrics();
   updateProgress();
@@ -898,10 +1020,7 @@ window.kmReset = function() {
   stage.classList.remove("rendering");
   stage.classList.remove("intro-done");
 
-  $("disc").style.transform = "";
-  $("blob1").style.transform = "";
-  $("blob2").style.transform = "";
-  $("blob3").style.transform = "";
+  clearRenderStyles();
 
   $("top").style.transform = "";
   $("introCard").style.opacity = "";
