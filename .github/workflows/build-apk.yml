@@ -1,7 +1,6 @@
-
 name: Build KM Shorts APK
 
-on:
+'on':
   workflow_dispatch:
 
 permissions:
@@ -15,25 +14,23 @@ jobs:
       - name: Download project
         uses: actions/checkout@v4
 
-      - name: Install Flutter
-        uses: subosito/flutter-action@v2
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
-          channel: stable
-          cache: true
+          distribution: temurin
+          java-version: '17'
 
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Check code
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
-      - name: Build APK
-        run: flutter build apk --debug
+      - name: Build Android APK
+        working-directory: android
+        run: gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: KM-Shorts-APK
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
