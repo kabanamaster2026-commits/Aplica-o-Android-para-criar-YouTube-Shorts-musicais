@@ -335,14 +335,29 @@ private fun SettingSlider(title: String, value: Float, min: Float, max: Float, v
 
 private fun parseLyrics(text: String): List<LyricLine> {
     val regex = Regex("\\[(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?]([\\s\\S]*)")
-    return text.lineSequence().mapNotNull { line ->
-        val m = regex.matchEntire(line.trim()) ?: return@mapNotNull null
-        val min = m.groupValues[1].toLongOrNull() ?: 0L
-        val sec = m.groupValues[2].toLongOrNull() ?: 0L
-        val fractionRaw = m.groupValues[3]
-        val fraction = when (fractionRaw.length) { 1 -> (fractionRaw.toLongOrNull() ?: 0L) * 100L; 2 -> (fractionRaw.toLongOrNull() ?: 0L) * 10L; else -> fractionRaw.toLongOrNull() ?: 0L }
-        LyricLine((min * 60 + sec) * 1000 + fraction, m.groupValues[4].trim())
-    }.sortedBy { it.timeMs }
+
+    return text.lineSequence()
+        .mapNotNull { line ->
+            val m = regex.matchEntire(line.trim())
+                ?: return@mapNotNull null
+
+            val min = m.groupValues[1].toLongOrNull() ?: 0L
+            val sec = m.groupValues[2].toLongOrNull() ?: 0L
+            val fractionRaw = m.groupValues[3]
+
+            val fraction = when (fractionRaw.length) {
+                1 -> (fractionRaw.toLongOrNull() ?: 0L) * 100L
+                2 -> (fractionRaw.toLongOrNull() ?: 0L) * 10L
+                else -> fractionRaw.toLongOrNull() ?: 0L
+            }
+
+            LyricLine(
+                (min * 60 + sec) * 1000 + fraction,
+                m.groupValues[4].trim()
+            )
+        }
+        .sortedBy { it.timeMs }
+        .toList()
 }
 
 private suspend fun searchLyrics(title: String, artist: String): List<TrackHit> = withContext(Dispatchers.IO) {
