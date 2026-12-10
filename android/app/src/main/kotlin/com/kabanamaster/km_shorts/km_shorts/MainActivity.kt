@@ -1,410 +1,436 @@
-
 package com.kabanamaster.km_shorts.km_shorts
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.util.Base64
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
-import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
-import java.io.File
-import java.io.FileOutputStream
-import java.util.concurrent.Executors
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.math.sin
+import kotlin.math.cos
 
-class MainActivity : FlutterActivity() {
+private const val INTRO_MS = 1_000L
+private const val DEMO_DURATION_MS = 24_000L
+private val Accent = Color(0xFFCE91FF)
 
-    private val channelName = "km_shorts/render"
-    private val mainHandler = Handler(Looper.getMainLooper())
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                KMShortsScreen()
+            }
+        }
+    }
+}
 
-    private var renderWebView: WebView? = null
-    private var renderResult: MethodChannel.Result? = null
-    private var renderExecutor = Executors.newSingleThreadExecutor()
+@Composable
+private fun KMShortsScreen() {
+    val context = LocalContext.current
+    var coverUri by remember { mutableStateOf<Uri?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var elapsedMs by remember { mutableLongStateOf(0L) }
 
-    private var frameDirectory: File? = null
-    private var totalFrames = 0
-    private var currentFrame = 0
-    private var renderFps = 30
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+        onResult = { uri ->
+            if (uri != null) coverUri = uri
+        }
+    )
 
-    private val renderWidth = 360
-    private val renderHeight = 640
-
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            channelName
-        ).setMethodCallHandler { call, result ->
-
-            when (call.method) {
-                "renderFrames" -> {
-                    if (renderResult != null) {
-                        result.error(
-                            "RENDER_BUSY",
-                            "Já existe uma renderização em curso.",
-                            null
-                        )
-                        return@setMethodCallHandler
-                    }
-
-                    val dataJson = call.argument<String>("dataJson")
-                    val duration = call.argument<Double>("duration")
-                    val fps = call.argument<Int>("fps") ?: 30
-                    val outputPath = call.argument<String>("outputDir")
-
-                    if (
-                        dataJson.isNullOrBlank() ||
-                        duration == null ||
-                        duration <= 0 ||
-                        outputPath.isNullOrBlank()
-                    ) {
-                        result.error(
-                            "INVALID_ARGUMENTS",
-                            "Dados de renderização inválidos.",
-                            null
-                        )
-                        return@setMethodCallHandler
-                    }
-
-                    if (fps !in 1..30) {
-                        result.error(
-                            "INVALID_FPS",
-                            "A frequência deve estar entre 1 e 30 FPS.",
-                            null
-                        )
-                        return@setMethodCallHandler
-                    }
-
-                    startFrameRendering(
-                        dataJson,
-                        duration,
-                        fps,
-                        outputPath,
-                        result
-                    )
+    val coverBitmap by produceState<ImageBitmap?>(initialValue = null, coverUri) {
+        value = if (coverUri == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(coverUri!!)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
                 }
-
-                "cancelRendering" -> {
-                    cancelFrameRendering()
-                    result.success(true)
-                }
-
-                else -> result.notImplemented()
             }
         }
     }
 
-    private fun startFrameRendering(
-        dataJson: String,
-        duration: Double,
-        fps: Int,
-        outputPath: String,
-        result: MethodChannel.Result
+    LaunchedEffect(playing) {
+        while (playing) {
+            delay(16L)
+            elapsedMs = (elapsedMs + 16L).coerceAtMost(DEMO_DURATION_MS)
+            if (elapsedMs >= DEMO_DURATION_MS) playing = false
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color(0xFF08080D)
     ) {
-        renderResult = result
-        renderFps = fps
-
-        totalFrames = kotlin.math.ceil(duration * fps)
-            .toInt()
-            .coerceAtLeast(1)
-
-        currentFrame = 0
-
-        try {
-            frameDirectory = File(outputPath)
-
-            if (frameDirectory?.exists() == true) {
-                frameDirectory?.deleteRecursively()
-            }
-
-            if (frameDirectory?.mkdirs() != true) {
-                finishWithError(
-                    "DIRECTORY_ERROR",
-                    "Não foi possível criar a pasta das imagens."
-                )
-                return
-            }
-
-            createRenderWebView(dataJson)
-
-        } catch (e: Exception) {
-            finishWithError(
-                "RENDER_START_ERROR",
-                e.message ?: "Não foi possível iniciar a renderização."
-            )
-        }
-    }
-
-    private fun createRenderWebView(dataJson: String) {
-        try {
-            val root = findViewById<ViewGroup>(android.R.id.content)
-            val webView = WebView(this)
-
-            renderWebView = webView
-
-            webView.setBackgroundColor(Color.rgb(11, 10, 16))
-            webView.settings.javaScriptEnabled = true
-            webView.settings.domStorageEnabled = true
-            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-
-            webView.layoutParams = FrameLayout.LayoutParams(
-                renderWidth,
-                renderHeight
-            )
-
-            webView.translationX = -2000f
-            webView.translationY = 0f
-
-            root.addView(webView)
-
-            webView.measure(
-                View.MeasureSpec.makeMeasureSpec(
-                    renderWidth,
-                    View.MeasureSpec.EXACTLY
-                ),
-                View.MeasureSpec.makeMeasureSpec(
-                    renderHeight,
-                    View.MeasureSpec.EXACTLY
-                )
-            )
-
-            webView.layout(0, 0, renderWidth, renderHeight)
-
-            webView.webViewClient = object : WebViewClient() {
-
-                override fun onPageFinished(
-                    view: WebView?,
-                    url: String?
-                ) {
-                    super.onPageFinished(view, url)
-
-                    val encoded = Base64.encodeToString(
-                        dataJson.toByteArray(Charsets.UTF_8),
-                        Base64.NO_WRAP
-                    )
-
-                    // Preserva corretamente acentos e caracteres especiais.
-                    val javascript =
-                        "window.kmSetData(JSON.parse(" +
-                        "decodeURIComponent(escape(atob('$encoded')))" +
-                        ")); true;"
-
-                    webView.evaluateJavascript(javascript) {
-                        waitForDataReady(webView, 150)
-                    }
-                }
-            }
-
-            webView.loadUrl(
-                "file:///android_asset/flutter_assets/assets/shorts_preview.html"
-            )
-
-        } catch (e: Exception) {
-            finishWithError(
-                "WEBVIEW_ERROR",
-                e.message ?: "Não foi possível preparar a preview."
-            )
-        }
-    }
-
-    private fun waitForDataReady(
-        webView: WebView,
-        attemptsLeft: Int
-    ) {
-        if (renderWebView !== webView) return
-
-        webView.evaluateJavascript(
-            "window.kmDataReady === true;"
-        ) { value ->
-
-            if (renderWebView !== webView) {
-                return@evaluateJavascript
-            }
-
-            if (value == "true") {
-                currentFrame = 0
-                captureNextFrame()
-                return@evaluateJavascript
-            }
-
-            if (attemptsLeft <= 0) {
-                finishWithError(
-                    "PREVIEW_TIMEOUT",
-                    "A pré-visualização não ficou pronta dentro de 15 segundos."
-                )
-                return@evaluateJavascript
-            }
-
-            mainHandler.postDelayed({
-                waitForDataReady(webView, attemptsLeft - 1)
-            }, 100)
-        }
-    }
-
-    private fun captureNextFrame() {
-        val webView = renderWebView ?: return
-
-        if (currentFrame >= totalFrames) {
-            finishRendering()
-            return
-        }
-
-        val seconds = currentFrame.toDouble() / renderFps
-
-        webView.evaluateJavascript(
-            "window.kmRenderFrame($seconds);"
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Text(
+                text = "KM SHORTS · TESTE VISUAL NATIVO",
+                color = Color.White.copy(alpha = 0.72f),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(12.dp))
 
-            webView.postOnAnimation {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                ShortPreview(
+                    cover = coverBitmap,
+                    title = "Nome da Música",
+                    artist = "Nome do Artista",
+                    elapsedMs = elapsedMs,
+                    playing = playing
+                )
+            }
 
-                if (renderWebView !== webView) {
-                    return@postOnAnimation
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { imagePicker.launch("image/*") },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF292532))
+                ) {
+                    Text("Escolher capa")
                 }
-
-                try {
-                    val bitmap = Bitmap.createBitmap(
-                        renderWidth * 3,
-                        renderHeight * 3,
-                        Bitmap.Config.ARGB_8888
-                    )
-
-                    val canvas = Canvas(bitmap)
-                    canvas.drawColor(Color.rgb(11, 10, 16))
-                    canvas.scale(3f, 3f)
-
-                    webView.draw(canvas)
-
-                    val frameNumber =
-                        currentFrame.toString().padStart(6, '0')
-
-                    val outputFile = File(
-                        frameDirectory,
-                        "frame_$frameNumber.jpg"
-                    )
-
-                    val frameIndex = currentFrame
-
-                    renderExecutor.execute {
-                        try {
-                            FileOutputStream(outputFile).use { stream ->
-                                bitmap.compress(
-                                    Bitmap.CompressFormat.JPEG,
-                                    92,
-                                    stream
-                                )
-                            }
-
-                            bitmap.recycle()
-
-                            mainHandler.post {
-                                if (renderWebView === webView) {
-                                    currentFrame = frameIndex + 1
-                                    captureNextFrame()
-                                }
-                            }
-
-                        } catch (e: Exception) {
-                            bitmap.recycle()
-
-                            mainHandler.post {
-                                finishWithError(
-                                    "FRAME_WRITE_ERROR",
-                                    e.message ?: "Erro ao guardar uma imagem."
-                                )
-                            }
+                Button(
+                    onClick = {
+                        if (playing) {
+                            playing = false
+                        } else {
+                            if (elapsedMs >= DEMO_DURATION_MS) elapsedMs = 0L
+                            playing = true
                         }
-                    }
-
-                } catch (e: Exception) {
-                    finishWithError(
-                        "FRAME_CAPTURE_ERROR",
-                        e.message ?: "Erro ao capturar uma imagem."
-                    )
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                ) {
+                    Text(if (playing) "Pausar" else "Reproduzir", color = Color(0xFF17111F))
+                }
+                Button(
+                    onClick = {
+                        playing = false
+                        elapsedMs = 0L
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF292532))
+                ) {
+                    Text("Reiniciar")
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "A introdução dura 1 segundo. Esta etapa testa apenas a composição visual; o áudio e a exportação serão ligados nas etapas seguintes.",
+                color = Color.White.copy(alpha = 0.55f),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center
+            )
         }
     }
+}
 
-    private fun finishRendering() {
-        val path = frameDirectory?.absolutePath
+@Composable
+private fun ShortPreview(
+    cover: ImageBitmap?,
+    title: String,
+    artist: String,
+    elapsedMs: Long,
+    playing: Boolean
+) {
+    val transitionTarget = if (elapsedMs >= INTRO_MS) 1f else 0f
+    val transition by animateFloatAsState(
+        targetValue = transitionTarget,
+        animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+        label = "intro-to-header"
+    )
+    val progress = (elapsedMs.toFloat() / DEMO_DURATION_MS).coerceIn(0f, 1f)
+    val backgroundDrift = sin(elapsedMs.toFloat() / 5_000f)
+    val backgroundDriftY = cos(elapsedMs.toFloat() / 6_000f)
+    val activeLyric = when {
+        elapsedMs < 1_000L -> -1
+        elapsedMs < 4_000L -> 0
+        elapsedMs < 7_000L -> 1
+        elapsedMs < 10_000L -> 2
+        elapsedMs < 13_000L -> 3
+        elapsedMs < 17_000L -> 4
+        else -> 5
+    }
 
-        cleanWebView()
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(9f / 16f)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xFF0B0A10))
+    ) {
+        val w = maxWidth
+        val h = maxHeight
+        val discSize = lerp(w * 0.58f, w * 0.34f, transition)
+        val discX = lerp((w - w * 0.58f) / 2f, w * 0.06f, transition)
+        val discY = lerp(h * 0.272f, w * 0.14f, transition)
 
-        val result = renderResult
-        renderResult = null
-
-        if (path == null) {
-            result?.error(
-                "RENDER_ERROR",
-                "A pasta das imagens não foi encontrada.",
-                null
+        // O fundo usa sempre a mesma imagem da capa, ampliada, desfocada e escurecida.
+        if (cover != null) {
+            Image(
+                bitmap = cover,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.28f
+                        scaleY = 1.28f
+                        translationX = if (playing) 18f * backgroundDrift else 0f
+                        translationY = if (playing) 18f * backgroundDriftY else 0f
+                    }
+                    .blur(34.dp)
             )
         } else {
-            result?.success(path)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF54294D), Color(0xFF25204A), Color(0xFF11111B))
+                        )
+                    )
+            )
         }
-    }
-
-    private fun finishWithError(
-        code: String,
-        message: String
-    ) {
-        cleanWebView()
-
-        val result = renderResult
-        renderResult = null
-
-        result?.error(code, message, null)
-    }
-
-    private fun cancelFrameRendering() {
-        cleanWebView()
-
-        val result = renderResult
-        renderResult = null
-
-        frameDirectory?.deleteRecursively()
-        frameDirectory = null
-
-        result?.error(
-            "RENDER_CANCELLED",
-            "A renderização foi cancelada.",
-            null
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.58f),
+                        0.52f to Color.Black.copy(alpha = 0.48f),
+                        1f to Color.Black.copy(alpha = 0.76f)
+                    )
+                )
         )
-    }
 
-    private fun cleanWebView() {
-        mainHandler.removeCallbacksAndMessages(null)
+        // Disco único: começa ao centro e desloca-se para a posição superior do HTML.
+        Box(
+            modifier = Modifier
+                .offset(x = discX, y = discY)
+                .size(discSize)
+                .graphicsLayer {
+                    rotationZ = if (playing && transition > 0.98f) elapsedMs / 44.444f else 0f
+                }
+                .clip(CircleShape)
+                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)), CircleShape)
+                .background(Color(0xFF16131D)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (cover != null) {
+                Image(
+                    bitmap = cover,
+                    contentDescription = "Capa da música",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.sweepGradient(
+                                listOf(Color(0xFFFF4D6D), Color(0xFFFFB347), Color(0xFF7B2FF7), Color(0xFFFF4D6D))
+                            )
+                        )
+                )
+            }
+            // Furo central e anéis subtis para que a capa pareça impressa num disco de vinil.
+            Box(
+                Modifier
+                    .fillMaxSize(0.82f)
+                    .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+            )
+            Box(
+                Modifier
+                    .size(discSize * 0.105f)
+                    .clip(CircleShape)
+                    .background(Color(0xFF09090D))
+                    .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
+            )
+        }
 
-        renderWebView?.let { webView ->
-            try {
-                (webView.parent as? ViewGroup)?.removeView(webView)
-                webView.stopLoading()
-                webView.destroy()
-            } catch (_: Exception) {
+        // Título central da introdução; desaparece enquanto o cabeçalho aparece no topo.
+        Column(
+            modifier = Modifier
+                .offset(y = h * 0.272f + w * 0.58f + w * 0.075f)
+                .fillMaxWidth()
+                .padding(horizontal = w * 0.06f)
+                .alpha(1f - transition),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.075f).toSp() },
+                textAlign = TextAlign.Center,
+                lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.082f).toSp() }
+            )
+            Spacer(Modifier.height(w * 0.025f))
+            Text(
+                text = artist,
+                color = Color.White.copy(alpha = 0.78f),
+                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.043f).toSp() },
+                textAlign = TextAlign.Center
+            )
+        }
+
+        // Metadados na posição superior, tal como a composição de referência.
+        Column(
+            modifier = Modifier
+                .offset(x = w * 0.45f, y = w * 0.21f)
+                .width(w * 0.49f)
+                .alpha(transition),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.082f).toSp() },
+                lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.09f).toSp() }
+            )
+            Spacer(Modifier.height(w * 0.018f))
+            Text(
+                text = artist,
+                color = Color.White.copy(alpha = 0.76f),
+                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.041f).toSp() }
+            )
+            Spacer(Modifier.height(w * 0.035f))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                )
             }
         }
 
-        renderWebView = null
-
-        try {
-            renderExecutor.shutdown()
-        } catch (_: Exception) {
+        val lyricLines = listOf(
+            "A noite chama por nós",
+            "E a cidade acende devagar",
+            "Deixa a música levar",
+            "Cada momento fica aqui",
+            "Não quero parar agora",
+            "Até o sol voltar a nascer"
+        )
+        Column(
+            modifier = Modifier
+                .offset(y = w * 0.58f)
+                .fillMaxWidth()
+                .height(h - w)
+                .padding(horizontal = w * 0.07f)
+                .alpha(transition),
+            verticalArrangement = Arrangement.Center
+        ) {
+            lyricLines.forEachIndexed { index, line ->
+                Text(
+                    text = line,
+                    color = when {
+                        index == activeLyric -> Color.White
+                        index < activeLyric -> Color.White.copy(alpha = 0.22f)
+                        else -> Color.White.copy(alpha = 0.38f)
+                    },
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = with(androidx.compose.ui.platform.LocalDensity.current) {
+                        (w * if (index == activeLyric) 0.066f else 0.061f).toSp()
+                    },
+                    lineHeight = with(androidx.compose.ui.platform.LocalDensity.current) { (w * 0.073f).toSp() },
+                    modifier = Modifier.padding(vertical = w * 0.018f)
+                )
+            }
         }
 
-        renderExecutor = Executors.newSingleThreadExecutor()
-    }
-
-    override fun onDestroy() {
-        cleanWebView()
-        super.onDestroy()
+        if (elapsedMs < INTRO_MS) {
+            Text(
+                text = "INTRO · 1,0 s",
+                color = Color.White.copy(alpha = 0.42f),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+            )
+        }
     }
 }
