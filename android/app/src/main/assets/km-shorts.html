@@ -1,0 +1,143 @@
+
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<title>Adela – Nicole Kidman · Preview</title>
+<meta name="description" content="Preview KM Shorts: letras primeiro e apresentação do disco, título e artista no centro no encerramento.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--c1:#ff4d6d;--c2:#7b2ff7;--c3:#ffb347;--bg:#0b0a10;--fg:#fff;--dim:rgba(255,255,255,.38);--btn:rgba(255,255,255,.14);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b0a10;--fg:#fff}}
+:root[data-theme="dark"]{--bg:#0b0a10;--fg:#fff}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--fg);font-family:"Avenir Next","Segoe UI",system-ui,-apple-system,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column}
+.wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.stage{position:relative;flex:none;overflow:hidden;container-type:inline-size;background:var(--bg);border-radius:2cqw}
+.blob{position:absolute;border-radius:50%;filter:blur(18cqw);opacity:.85;transition:background 1s}
+.b1{width:90cqw;height:90cqw;left:-25cqw;top:-10cqw;background:var(--c1);animation:f1 14s ease-in-out infinite alternate}
+.b2{width:100cqw;height:100cqw;right:-35cqw;top:40%;background:var(--c2);animation:f2 17s ease-in-out infinite alternate}
+.b3{width:70cqw;height:70cqw;left:5cqw;bottom:-20cqw;background:var(--c3);animation:f3 12s ease-in-out infinite alternate}
+@keyframes f1{to{transform:translate(35cqw,30cqw) scale(1.2)}}
+@keyframes f2{to{transform:translate(-40cqw,-25cqw) scale(.85)}}
+@keyframes f3{to{transform:translate(40cqw,-30cqw) scale(1.3)}}
+.shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(0,0,0,.5) 50%,rgba(0,0,0,.65))}
+.top{position:absolute;top:14cqw;left:6cqw;right:16cqw;display:flex;align-items:center;gap:5cqw;opacity:0;visibility:hidden;transform:translateY(-5cqw) scale(.94);transition:opacity 1s ease,transform 1.15s cubic-bezier(.2,.75,.2,1),visibility 1s}
+.disc{flex:none;width:34cqw;height:34cqw;border-radius:50%;position:relative;background:conic-gradient(from 30deg,var(--c1),var(--c3),var(--c2),var(--c1));box-shadow:0 3cqw 9cqw rgba(0,0,0,.5),0 0 0 1cqw rgba(255,255,255,.14);animation:spin 16s linear infinite;overflow:hidden;display:grid;place-items:center}
+.disc img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.disc span{font-size:15cqw;font-weight:800;color:rgba(255,255,255,.9);mix-blend-mode:overlay}
+.disc::after{content:"";position:absolute;width:5.5cqw;height:5.5cqw;border-radius:50%;background:var(--bg);box-shadow:0 0 0 .8cqw rgba(255,255,255,.25)}
+.paused .disc,.paused .blob{animation-play-state:paused}
+@keyframes spin{to{transform:rotate(360deg)}}
+.meta{flex:1;min-width:0}
+h1{font-size:9cqw;font-weight:800;letter-spacing:-.03em;line-height:1}
+.artist{margin-top:2cqw;font-size:4.4cqw;color:rgba(255,255,255,.75)}
+.bar{margin-top:4cqw;height:.9cqw;border-radius:1cqw;background:rgba(255,255,255,.2);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#fff}
+.lyr{position:absolute;left:0;right:0;top:58cqw;bottom:42cqw;overflow:hidden;opacity:1;transform:scale(1);transition:opacity .9s ease,transform 1s ease;-webkit-mask-image:linear-gradient(transparent,#000 14%,#000 82%,transparent);mask-image:linear-gradient(transparent,#000 14%,#000 82%,transparent)}
+.lines{padding:0 16cqw 0 6cqw;transition:transform .6s cubic-bezier(.3,.7,.2,1)}
+.l{font-size:7.2cqw;font-weight:800;line-height:1.15;letter-spacing:-.02em;padding:2.2cqw 0;color:var(--dim);transition:color .4s,transform .4s;transform-origin:left center;transform:scale(.92)}
+.l.on{color:#fff;transform:scale(1)}
+.l.past{color:rgba(255,255,255,.2)}
+
+/* Encerramento: o bloco completo entra no centro apenas depois das letras. */
+.stage.ending .top{top:50%;left:10%;right:10%;width:80%;display:flex;flex-direction:column;justify-content:center;gap:5cqw;text-align:center;opacity:1;visibility:visible;transform:translateY(-50%) scale(1)}
+.stage.ending .disc{width:48cqw;height:48cqw}
+.stage.ending .meta{width:100%;flex:none}
+.stage.ending h1{font-size:9cqw}
+.stage.ending .artist{font-size:4.8cqw}
+.stage.ending .bar{display:none}
+.stage.ending .lyr{opacity:0;transform:scale(.97);pointer-events:none}
+.ghost{position:absolute;inset:0;pointer-events:none;opacity:.55}
+.ghost.off{display:none}
+.ghost i{position:absolute;border:.5cqw dashed rgba(255,255,255,.45);background:rgba(255,255,255,.06)}
+.g-top{left:0;right:0;top:0;height:11cqw;border-width:0 0 .5cqw!important}
+.g-side{right:2cqw;bottom:40cqw;width:11cqw;height:62cqw;border-radius:6cqw}
+.g-bot{left:4cqw;right:18cqw;bottom:5cqw;height:34cqw;border-radius:3cqw}
+.ctl{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:10px 12px}
+.ctl button,.ctl label{font:inherit;font-size:14px;font-weight:600;color:#fff;border:0;border-radius:99px;background:var(--btn);height:40px;min-width:40px;padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;position:relative}
+.ctl button:focus-visible,.ctl label:focus-within{outline:2px solid #fff;outline-offset:2px}
+#rec .dot{width:10px;height:10px;border-radius:50%;background:#ff3b30}
+#rec.on{background:#ff3b30}#rec.on .dot{background:#fff;animation:bl 1s infinite}
+@keyframes bl{50%{opacity:.2}}
+.sw{width:30px;height:30px;padding:0!important;min-width:0!important;border-radius:50%!important;border:2px solid rgba(255,255,255,.5)!important}
+input[type=file]{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.blob,.disc{animation:none}}
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+<main class="stage paused" id="stage">
+  <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="shade"></div>
+  <section class="top">
+    <div class="disc" id="disc"><span>A</span></div>
+    <div class="meta"><h1>Adela</h1><p class="artist">Nicole Kidman</p><div class="bar"><i id="prog"></i></div></div>
+  </section>
+  <section class="lyr"><div class="lines" id="lines"></div></section>
+  <div class="ghost" id="ghost" aria-hidden="true"><i class="g-top"></i><i class="g-side"></i><i class="g-bot"></i></div>
+</main>
+</div>
+<nav class="ctl" aria-label="Controlos da preview">
+  <button id="play">▶ Tocar</button>
+  <button id="rec"><span class="dot"></span><span id="rt">Gravar</span></button>
+  <label>Música<input type="file" id="mus" accept="audio/*"></label>
+  <label>Capa<input type="file" id="cover" accept="image/*"></label>
+  <button id="gh">Zonas do YouTube</button>
+  <button id="endPreview">Ver encerramento</button>
+  <button class="sw" data-p="#ff4d6d,#7b2ff7,#ffb347" style="background:linear-gradient(135deg,#ff4d6d,#7b2ff7)" aria-label="Paleta rosa e violeta"></button>
+  <button class="sw" data-p="#00c2ff,#3a1c9e,#00ffa3" style="background:linear-gradient(135deg,#00c2ff,#3a1c9e)" aria-label="Paleta azul e ciano"></button>
+  <button class="sw" data-p="#ff3d00,#8b0000,#ffd000" style="background:linear-gradient(135deg,#ff3d00,#8b0000)" aria-label="Paleta vermelho e dourado"></button>
+</nav>
+<audio id="au" loop></audio>
+<script>
+var L=[[0,"Letra de exemplo"],[3,"Vem do LRCLIB, linha a linha"],[7,"Cada verso acende no tempo certo"],[11,"E o fundo respira com as cores da capa"],[15,"A capa gira devagar, sem parar"],[19,"Tudo pensado para caber num Short"],[23,"Carrega em gravar e corta o melhor momento"],[28,"Troca a capa e as cores mudam logo"],[33,"Esta é só uma preview do ecrã"]];
+var END=44,OUTRO=37,t=0,playing=false,rec=false,rs=0,idx=-1,hasAu=false;
+var $=function(i){return document.getElementById(i)};
+var lines=$("lines"),stage=$("stage"),au=$("au");
+L.forEach(function(x){var d=document.createElement("div");d.className="l";d.textContent=x[1];lines.appendChild(d)});
+function show(){
+  stage.classList.toggle("ending",t>=OUTRO);
+  var n=0;for(var i=0;i<L.length;i++){if(t>=L[i][0])n=i}
+  if(n!==idx){idx=n;[].forEach.call(lines.children,function(el,k){el.className="l"+(k===n?" on":k<n?" past":"")});
+    var el=lines.children[n],h=lines.parentNode.clientHeight;
+    lines.style.transform="translateY("+(h*.3-el.offsetTop-el.offsetHeight/2)+"px)"}
+  $("prog").style.width=Math.min(100,t/END*100)+"%"}
+function fit(){var w=$("wrap").clientWidth,h=$("wrap").clientHeight,W=Math.min(w,h*9/16);stage.style.width=W+"px";stage.style.height=(W*16/9)+"px";idx=-1;show()}
+addEventListener("resize",fit);
+function pad(n){return n<10?"0"+n:""+n}
+setInterval(function(){
+  if(playing){
+    if(hasAu&&au.duration){t=au.currentTime*(END/au.duration)}else{t+=.1;if(t>=END){t=0}}
+    show()}
+  if(rec){rs+=.1;var s=Math.floor(rs);$("rt").textContent=Math.floor(s/60)+":"+pad(s%60)}
+},100);
+$("play").onclick=function(){
+  playing=!playing;stage.classList.toggle("paused",!playing);this.textContent=playing?"❚❚ Pausa":"▶ Tocar";
+  if(hasAu){if(playing){au.play().catch(function(){})}else{au.pause()}}};
+$("rec").onclick=function(){rec=!rec;this.classList.toggle("on",rec);if(rec){rs=0;$("rt").textContent="0:00"}else{$("rt").textContent="Gravar"}};
+$("gh").onclick=function(){$("ghost").classList.toggle("off")};
+$("endPreview").onclick=function(){t=t<OUTRO?OUTRO:0;idx=-1;show();};
+$("mus").onchange=function(e){var f=e.target.files[0];if(!f)return;
+  try{au.src=URL.createObjectURL(f);hasAu=true;t=0;idx=-1;if(playing){au.play().catch(function(){})}}catch(x){hasAu=false}
+  au.onerror=function(){hasAu=false;$("play").textContent="Música não carregou"}};
+function pal(a){var r=document.documentElement.style;r.setProperty("--c1",a[0]);r.setProperty("--c2",a[1]);r.setProperty("--c3",a[2])}
+[].forEach.call(document.querySelectorAll(".sw"),function(b){b.onclick=function(){pal(b.dataset.p.split(","))}});
+$("cover").onchange=function(e){
+  var f=e.target.files[0];if(!f)return;var fr=new FileReader();
+  fr.onload=function(){var im=new Image();im.onload=function(){
+    var c=document.createElement("canvas");c.width=c.height=40;var g=c.getContext("2d");g.drawImage(im,0,0,40,40);
+    var d=g.getImageData(0,0,40,40).data,m={};
+    for(var i=0;i<d.length;i+=4){var r=d[i],gg=d[i+1],b=d[i+2],mx=Math.max(r,gg,b),mn=Math.min(r,gg,b);
+      if(mx-mn<40||mx<60)continue;var k=(r>>5)+","+(gg>>5)+","+(b>>5);
+      m[k]=m[k]||{n:0,r:0,g:0,b:0};m[k].n++;m[k].r+=r;m[k].g+=gg;m[k].b+=b}
+    var a=Object.keys(m).map(function(k){var o=m[k];return{n:o.n,c:[o.r/o.n,o.g/o.n,o.b/o.n].map(Math.round)}}).sort(function(x,y){return y.n-x.n});
+    var out=[];a.forEach(function(o){if(out.length<3&&out.every(function(p){return Math.abs(p[0]-o.c[0])+Math.abs(p[1]-o.c[1])+Math.abs(p[2]-o.c[2])>120}))out.push(o.c)});
+    while(out.length<3)out.push(out[0]||[123,47,247]);
+    pal(out.map(function(c){return"rgb("+c.join(",")+")"}));
+    $("disc").innerHTML="";var i2=new Image();i2.src=fr.result;$("disc").appendChild(i2)};im.src=fr.result};
+  fr.readAsDataURL(f)};
+fit();
+</script>
+</body>
+</html>
