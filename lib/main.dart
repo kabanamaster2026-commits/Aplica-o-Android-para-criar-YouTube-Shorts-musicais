@@ -814,6 +814,278 @@ class _EditorScreenState extends State<EditorScreen> {
         _parseLyrics().isNotEmpty &&
         segmentEnd > segmentStart;
 
+    Widget preview = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AspectRatio(
+          aspectRatio: 9 / 16,
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: const Color(0xFF0B0A10),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: const Color(0xFF55406B),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withOpacity(0.12),
+                  blurRadius: 24,
+                  spreadRadius: 2,
+                ),
+              ],
+            ),
+            child: webReady
+                ? WebViewWidget(controller: webController)
+                : const Center(
+                    child: CircularProgressIndicator(
+                      color: accent,
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: toggleGhost,
+          icon: const Icon(Icons.crop_free),
+          label: const Text('Zonas do YouTube'),
+        ),
+      ],
+    );
+
+    Widget sectionTitle(String value) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12, top: 20),
+        child: Text(
+          value,
+          style: const TextStyle(
+            color: accent,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.1,
+            fontSize: 13,
+          ),
+        ),
+      );
+    }
+
+    Widget controls = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        sectionTitle('1. IMPORTAR CONTEÚDOS'),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: isLoading || isExporting
+                    ? null
+                    : pickAudio,
+                icon: const Icon(Icons.audio_file),
+                label: const Text('MÚSICA'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: isExporting ? null : pickImage,
+                icon: const Icon(Icons.image_outlined),
+                label: const Text('CAPA'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          audioName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white70),
+        ),
+        if (imagePath != null)
+          const Text(
+            'Capa carregada.',
+            style: TextStyle(color: Colors.greenAccent),
+          ),
+
+        sectionTitle('2. DETALHES DA MÚSICA'),
+        TextField(
+          controller: titleController,
+          decoration: const InputDecoration(
+            labelText: 'Título da música',
+            filled: true,
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: artistController,
+          decoration: const InputDecoration(
+            labelText: 'Artista',
+            filled: true,
+          ),
+        ),
+
+        sectionTitle('3. LETRAS DA MÚSICA'),
+        Text(
+          lyricsStatus,
+          style: const TextStyle(color: Colors.white70),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: isLoading || isExporting
+              ? null
+              : searchLyrics,
+          icon: const Icon(Icons.search),
+          label: const Text('PROCURAR LETRA NO LRCLIB'),
+        ),
+        OutlinedButton.icon(
+          onPressed: isExporting ? null : importLyrics,
+          icon: const Icon(Icons.file_open),
+          label: const Text('IMPORTAR LRC / TXT'),
+        ),
+        TextField(
+          controller: lyricsController,
+          minLines: 5,
+          maxLines: 10,
+          decoration: const InputDecoration(
+            hintText: 'Coloca aqui as letras da música.',
+            filled: true,
+            alignLabelWithHint: true,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          hasSyncedLyrics
+              ? 'As letras contêm marcações de tempo.'
+              : 'As letras não têm marcações de tempo confirmadas.',
+          style: TextStyle(
+            color: hasSyncedLyrics
+                ? Colors.greenAccent
+                : Colors.orangeAccent,
+            fontSize: 12,
+          ),
+        ),
+
+        sectionTitle('4. ESCOLHER EXCERTO'),
+        Text(
+          'Início: ${formatSeconds(segmentStart)}     '
+          'Fim: ${formatSeconds(segmentEnd)}',
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        if (audioPath != null && maxDuration > 1)
+          RangeSlider(
+            values: RangeValues(safeStart, safeEnd),
+            min: 0,
+            max: maxDuration,
+            onChanged: isExporting
+                ? null
+                : (values) {
+                    if (values.end - values.start < 1) return;
+                    _changeSegment(values);
+                  },
+            onChangeEnd: (_) {
+              _finishSegmentAdjustment();
+            },
+          ),
+        Text(
+          'Duração do excerto: '
+          '${formatSeconds(segmentEnd - segmentStart)}',
+          style: const TextStyle(color: Colors.white60),
+        ),
+
+        sectionTitle('5. OUVIR E VERIFICAR'),
+        Card(
+          color: const Color(0xFF17151F),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    IconButton.filled(
+                      onPressed: isLoading || isExporting
+                          ? null
+                          : togglePlayback,
+                      icon: Icon(
+                        isPlaying
+                            ? Icons.pause
+                            : Icons.play_arrow,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        isPlaying
+                            ? 'A reproduzir excerto'
+                            : 'Reprodução em pausa',
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisAlignment:
+                      MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(formatSeconds(currentPosition)),
+                    Text(formatSeconds(segmentEnd)),
+                  ],
+                ),
+                LinearProgressIndicator(
+                  value: segmentEnd > segmentStart
+                      ? ((currentPosition - segmentStart) /
+                              (segmentEnd - segmentStart))
+                          .clamp(0.0, 1.0)
+                      : 0,
+                  backgroundColor: Colors.white12,
+                  color: accent,
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        sectionTitle('6. EXPORTAÇÃO DO VÍDEO'),
+        const Text(
+          'Cria o vídeo vertical com a capa, as letras e o excerto '
+          'selecionado. No final, podes guardar ou partilhar o MP4.',
+          style: TextStyle(color: Colors.white60),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 52,
+          child: FilledButton.icon(
+            onPressed: canExport && !isExporting
+                ? _exportVideo
+                : null,
+            icon: isExporting
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                    ),
+                  )
+                : const Icon(Icons.movie_creation_outlined),
+            label: Text(
+              isExporting
+                  ? 'A CRIAR O VÍDEO...'
+                  : 'CRIAR E PARTILHAR MP4',
+            ),
+          ),
+        ),
+        if (!canExport && !isExporting)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Para exportar, importa uma música, uma capa e adiciona as letras.',
+              style: TextStyle(
+                color: Colors.white54,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        const SizedBox(height: 24),
+      ],
+    );
+
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -833,370 +1105,101 @@ class _EditorScreenState extends State<EditorScreen> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(18),
-          children: [
-            const Text(
-              'CREATE YOUR MUSIC SHORT',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                letterSpacing: 2,
-                color: accent,
-              ),
-            ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final landscape =
+                constraints.maxWidth > constraints.maxHeight;
 
-            const SizedBox(height: 8),
-
-            const Text(
-              'Prepara a música, sincroniza as letras e ajusta o vídeo antes de exportar.',
-              style: TextStyle(color: Colors.white60),
-            ),
-
-            const SizedBox(height: 20),
-
-            // PREVIEW HTML
-
-            Center(
-              child: Container(
-                width: 320,
-                height: 568,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0B0A10),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: const Color(0xFF55406B),
-                  ),
-                ),
-                child: webReady
-                    ? WebViewWidget(controller: webController)
-                    : const Center(
-                        child: CircularProgressIndicator(
-                          color: accent,
+            if (landscape) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.contain,
+                        child: SizedBox(
+                          width: 350,
+                          child: preview,
                         ),
                       ),
-              ),
-            ),
+                    ),
+                  ),
+                  const VerticalDivider(
+                    width: 1,
+                    color: Colors.white12,
+                  ),
+                  Expanded(
+                    flex: 6,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(
+                        18,
+                        8,
+                        18,
+                        24,
+                      ),
+                      children: [
+                        const Text(
+                          'CREATE YOUR MUSIC SHORT',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.5,
+                            color: accent,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Prepara a música, sincroniza as letras e '
+                          'ajusta o vídeo antes de exportar.',
+                          style: TextStyle(
+                            color: Colors.white60,
+                            fontSize: 12,
+                          ),
+                        ),
+                        controls,
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }
 
-            const SizedBox(height: 12),
-
-            OutlinedButton.icon(
-              onPressed: toggleGhost,
-              icon: const Icon(Icons.crop_free),
-              label: const Text(
-                'Mostrar / ocultar zonas do YouTube',
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // IMPORTAÇÃO
-
-            const Text(
-              '1. IMPORTAR CONTEÚDOS',
-              style: TextStyle(
-                color: accent,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            Row(
+            return ListView(
+              padding: const EdgeInsets.all(16),
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: isLoading || isExporting
-                        ? null
-                        : pickAudio,
-                    icon: const Icon(Icons.audio_file),
-                    label: const Text('MÚSICA'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: isExporting ? null : pickImage,
-                    icon: const Icon(Icons.image_outlined),
-                    label: const Text('CAPA'),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 8),
-
-            Text(
-              audioName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70),
-            ),
-
-            if (imagePath != null)
-              const Text(
-                'Capa carregada.',
-                style: TextStyle(color: Colors.greenAccent),
-              ),
-
-            const SizedBox(height: 24),
-
-            // DADOS DA MÚSICA
-
-            const Text(
-              '2. DETALHES DA MÚSICA',
-              style: TextStyle(
-                color: accent,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            TextField(
-              controller: titleController,
-              decoration: const InputDecoration(
-                labelText: 'Título da música',
-                filled: true,
-              ),
-            ),
-
-            const SizedBox(height: 10),
-
-            TextField(
-              controller: artistController,
-              decoration: const InputDecoration(
-                labelText: 'Artista',
-                filled: true,
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // LETRAS
-
-            const Text(
-              '3. LETRAS DA MÚSICA',
-              style: TextStyle(
-                color: accent,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 10),
-
-            Text(
-              lyricsStatus,
-              style: const TextStyle(color: Colors.white70),
-            ),
-
-            const SizedBox(height: 10),
-
-            OutlinedButton.icon(
-              onPressed: isLoading || isExporting
-                  ? null
-                  : searchLyrics,
-              icon: const Icon(Icons.search),
-              label: const Text('PROCURAR LETRA NO LRCLIB'),
-            ),
-
-            OutlinedButton.icon(
-              onPressed: isExporting ? null : importLyrics,
-              icon: const Icon(Icons.file_open),
-              label: const Text('IMPORTAR LRC / TXT'),
-            ),
-
-            TextField(
-              controller: lyricsController,
-              minLines: 7,
-              maxLines: 14,
-              decoration: const InputDecoration(
-                hintText:
-                    'Coloca aqui as letras. Para sincronização automática, utiliza formato LRC.',
-                filled: true,
-                alignLabelWithHint: true,
-              ),
-            ),
-
-            const SizedBox(height: 8),
-
-            Text(
-              hasSyncedLyrics
-                  ? 'As letras contêm marcações de tempo.'
-                  : 'As letras não têm marcações de tempo confirmadas.',
-              style: TextStyle(
-                color: hasSyncedLyrics
-                    ? Colors.greenAccent
-                    : Colors.orangeAccent,
-                fontSize: 12,
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // SELEÇÃO DO EXCERTO
-
-            const Text(
-              '4. ESCOLHER EXCERTO DA MÚSICA',
-              style: TextStyle(
-                color: accent,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            Text(
-              'Início: ${formatSeconds(segmentStart)}     '
-              'Fim: ${formatSeconds(segmentEnd)}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-
-            if (audioPath != null && maxDuration > 1)
-              RangeSlider(
-                values: RangeValues(safeStart, safeEnd),
-                min: 0,
-                max: maxDuration,
-                onChanged: isExporting
-                    ? null
-                    : (values) {
-                        if (values.end - values.start < 1) return;
-                        _changeSegment(values);
-                      },
-                onChangeEnd: (_) {
-                  _finishSegmentAdjustment();
-                },
-              ),
-
-            Text(
-              'Duração do excerto: ${formatSeconds(segmentEnd - segmentStart)}',
-              style: const TextStyle(color: Colors.white60),
-            ),
-
-            const SizedBox(height: 16),
-
-            // REPRODUÇÃO
-
-            const Text(
-              '5. OUVIR E VERIFICAR',
-              style: TextStyle(
-                color: accent,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 10),
-
-            Card(
-              color: const Color(0xFF17151F),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        IconButton.filled(
-                          onPressed: isLoading || isExporting
-                              ? null
-                              : togglePlayback,
-                          icon: Icon(
-                            isPlaying
-                                ? Icons.pause
-                                : Icons.play_arrow,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            isPlaying
-                                ? 'A reproduzir excerto'
-                                : 'Reprodução em pausa',
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    Row(
-                      mainAxisAlignment:
-                          MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(formatSeconds(currentPosition)),
-                        Text(formatSeconds(segmentEnd)),
-                      ],
-                    ),
-
-                    LinearProgressIndicator(
-                      value: segmentEnd > segmentStart
-                          ? ((currentPosition - segmentStart) /
-                                  (segmentEnd - segmentStart))
-                              .clamp(0.0, 1.0)
-                          : 0,
-                      backgroundColor: Colors.white12,
-                      color: accent,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // EXPORTAÇÃO MP4
-
-            const Text(
-              '6. EXPORTAÇÃO DO VÍDEO',
-              style: TextStyle(
-                color: accent,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 8),
-
-            const Text(
-              'Cria o vídeo vertical com a capa, as letras e o excerto selecionado. No final, podes guardar ou partilhar o ficheiro MP4.',
-              style: TextStyle(color: Colors.white60),
-            ),
-
-            const SizedBox(height: 12),
-
-            SizedBox(
-              height: 54,
-              child: FilledButton.icon(
-                onPressed: canExport && !isExporting
-                    ? _exportVideo
-                    : null,
-                icon: isExporting
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                        ),
-                      )
-                    : const Icon(Icons.movie_creation_outlined),
-                label: Text(
-                  isExporting
-                      ? 'A CRIAR O VÍDEO...'
-                      : 'CRIAR E PARTILHAR MP4',
-                ),
-              ),
-            ),
-
-            if (!canExport && !isExporting)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text(
-                  'Para exportar, importa uma música, uma capa e adiciona as letras.',
+                const Text(
+                  'CREATE YOUR MUSIC SHORT',
                   style: TextStyle(
-                    color: Colors.white54,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.5,
+                    color: accent,
                     fontSize: 12,
                   ),
                 ),
-              ),
-
-            const SizedBox(height: 30),
-          ],
+                const SizedBox(height: 4),
+                const Text(
+                  'Prepara a música, sincroniza as letras e '
+                  'ajusta o vídeo antes de exportar.',
+                  style: TextStyle(
+                    color: Colors.white60,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: 350,
+                    ),
+                    child: preview,
+                  ),
+                ),
+                controls,
+              ],
+            );
+          },
         ),
       ),
     );
