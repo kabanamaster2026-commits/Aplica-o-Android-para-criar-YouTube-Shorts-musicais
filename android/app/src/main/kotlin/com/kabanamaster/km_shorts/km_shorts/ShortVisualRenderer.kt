@@ -1,4 +1,3 @@
-
 package com.kabanamaster.km_shorts.km_shorts
 
 import android.graphics.Bitmap
@@ -18,9 +17,8 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Renderizador das imagens da pré-visualização e do MP4.
- * A zona das letras segue as dimensões e o comportamento
- * de assets/shorts_preview.html.
+ * Renderizador de preview e frames do MP4.
+ * A composição das letras e do cabeçalho é baseada em assets/shorts_preview.html.
  */
 class ShortVisualRenderer(
     var cover: Bitmap?,
@@ -30,134 +28,66 @@ class ShortVisualRenderer(
     var durationMs: Long,
     var showSafeZones: Boolean = false
 ) {
-    private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-    }
-
-    private val bold = Typeface.create("sans-serif", Typeface.BOLD)
     private val heavy = Typeface.create("sans-serif-black", Typeface.BOLD)
-
-    private val bgPaint = Paint(
-        Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG
-    )
-
-    private val coverPaint = Paint(
-        Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG
-    )
-
-    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bold = Typeface.create("sans-serif", Typeface.BOLD)
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rect = RectF()
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private data class Palette(
-        val c1: Int,
-        val c2: Int,
-        val c3: Int
-    )
-
-    private data class LyricLayout(
-        val text: String,
-        val lines: List<String>,
-        val height: Float
-    )
+    private data class Palette(val c1: Int, val c2: Int, val c3: Int)
+    private data class LyricLayout(val lines: List<String>, val height: Float)
 
     private var cachedCover: Bitmap? = null
     private var cachedPalette = Palette(
-        Color.rgb(255, 77, 109),
-        Color.rgb(123, 47, 247),
-        Color.rgb(255, 179, 71)
+        Color.rgb(255, 77, 109), Color.rgb(123, 47, 247), Color.rgb(255, 179, 71)
     )
 
-    private val lyricSize = 77.8f
-    private val lyricLineHeight = lyricSize * 1.15f
-    private val lyricPadding = 47.5f
+    // HTML: letras top 58cqw, bottom 42cqw; padding horizontal 6cqw/16cqw.
+    private val lyricTop = 626.4f
+    private val lyricBottom = 453.6f
     private val lyricLeft = 64.8f
     private val lyricRight = 172.8f
-    private val lyricTop = 626.4f
-    private val lyricBottom = 1113.6f
-
-    private val lyricPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = heavy
-        textAlign = Paint.Align.LEFT
-        textSize = lyricSize
-        letterSpacingCompat()
-    }
-
-    private fun Paint.letterSpacingCompat() {
-        // O espaçamento é aplicado através da tipografia e escala.
-        // Mantém compatibilidade com versões Android anteriores.
-    }
+    private val lyricSize = 77.76f
+    private val lyricLineHeight = lyricSize * 1.15f
+    private val lyricPadding = 47.52f
 
     fun draw(target: Canvas, elapsedMsRaw: Long) {
-        val elapsed = elapsedMsRaw.coerceAtLeast(0L)
-
+        val t = elapsedMsRaw.coerceAtLeast(0L)
         val save = target.save()
+        target.scale(target.width / 1080f, target.height / 1920f)
 
-        target.scale(
-            target.width / 1080f,
-            target.height / 1920f
-        )
+        drawBackground(target, t)
+        val introProgress = (t / 2200f).coerceIn(0f, 1f)
+        drawIntroCard(target, introProgress)
+        drawDiscAndMetadata(target, t, introProgress)
+        drawLyrics(target, t)
 
-        drawBackground(target, elapsed)
-
-        val introProgress = (
-            elapsed / 2200f
-        ).coerceIn(0f, 1f)
-
-        drawDisc(target, elapsed, introProgress)
-        drawIntroText(target, elapsed, introProgress)
-        drawMetadata(target, elapsed, introProgress)
-        drawLyrics(target, elapsed, introProgress)
-
-        if (showSafeZones) {
-            drawSafeZones(target)
-        }
-
+        if (showSafeZones) drawSafeZones(target)
         target.restoreToCount(save)
     }
 
-    // ---------------------------------------------------------
-    // CORES EXTRAÍDAS DA CAPA
-    // ---------------------------------------------------------
-
     private fun palette(): Palette {
         val image = cover ?: return cachedPalette
-
         if (cachedCover === image) return cachedPalette
-
         cachedCover = image
 
         try {
-            val sample = Bitmap.createScaledBitmap(
-                image,
-                32,
-                32,
-                true
-            )
-
+            val sample = Bitmap.createScaledBitmap(image, 32, 32, true)
             val buckets = mutableMapOf<Int, MutableList<Int>>()
 
             for (y in 0 until sample.height) {
                 for (x in 0 until sample.width) {
                     val color = sample.getPixel(x, y)
-
                     val r = Color.red(color)
                     val g = Color.green(color)
                     val b = Color.blue(color)
+                    val mx = max(r, max(g, b))
+                    val mn = min(r, min(g, b))
 
-                    val maxChannel = max(r, max(g, b))
-                    val minChannel = min(r, min(g, b))
+                    if (mx < 55 || mx - mn < 28) continue
 
-                    if (maxChannel < 55 || maxChannel - minChannel < 28) {
-                        continue
-                    }
-
-                    val key =
-                        ((r / 32) shl 10) or
-                        ((g / 32) shl 5) or
-                        (b / 32)
-
-                    buckets.getOrPut(key) { mutableListOf() }
-                        .add(color)
+                    val key = ((r / 32) shl 10) or ((g / 32) shl 5) or (b / 32)
+                    buckets.getOrPut(key) { mutableListOf() }.add(color)
                 }
             }
 
@@ -165,100 +95,61 @@ class ShortVisualRenderer(
                 .sortedByDescending { it.size }
                 .take(3)
                 .map { group ->
-                    val r = group.map { Color.red(it) }.average().toInt()
-                    val g = group.map { Color.green(it) }.average().toInt()
-                    val b = group.map { Color.blue(it) }.average().toInt()
-                    Color.rgb(r, g, b)
-                }.toMutableList()
+                    Color.rgb(
+                        group.map { Color.red(it) }.average().toInt(),
+                        group.map { Color.green(it) }.average().toInt(),
+                        group.map { Color.blue(it) }.average().toInt()
+                    )
+                }
+                .toMutableList()
 
             sample.recycle()
 
             while (colors.size < 3) {
-                colors.add(
-                    colors.lastOrNull()
-                        ?: Color.rgb(123, 47, 247)
-                )
+                colors.add(colors.lastOrNull() ?: Color.rgb(123, 47, 247))
             }
 
-            cachedPalette = Palette(
-                colors[0],
-                colors[1],
-                colors[2]
-            )
+            cachedPalette = Palette(colors[0], colors[1], colors[2])
         } catch (_: Exception) {
-            // Mantém a paleta anterior se a leitura falhar.
         }
 
         return cachedPalette
     }
 
-    // ---------------------------------------------------------
-    // FUNDO ANIMADO
-    // ---------------------------------------------------------
-
     private fun drawBackground(c: Canvas, t: Long) {
         val image = cover
 
         if (image != null && !image.isRecycled) {
-            val scale = max(
-                1080f / image.width,
-                1920f / image.height
-            ) * 1.35f
-
+            val scale = max(1080f / image.width, 1920f / image.height) * 1.35f
             val w = image.width * scale
             val h = image.height * scale
-
-            val driftX = sin(t / 5200.0).toFloat() * 22f
-            val driftY = sin(t / 6100.0).toFloat() * 22f
+            val dx = sin(t / 5200.0).toFloat() * 22f
+            val dy = sin(t / 6100.0).toFloat() * 22f
 
             rect.set(
-                (1080f - w) / 2f + driftX,
-                (1920f - h) / 2f + driftY,
-                (1080f + w) / 2f + driftX,
-                (1920f + h) / 2f + driftY
+                (1080f - w) / 2 + dx,
+                (1920f - h) / 2 + dy,
+                (1080f + w) / 2 + dx,
+                (1920f + h) / 2 + dy
             )
 
-            c.drawBitmap(image, null, rect, bgPaint)
+            c.drawBitmap(image, null, rect, bitmapPaint)
         } else {
             c.drawColor(Color.rgb(20, 15, 30))
         }
 
-        val colors = palette()
+        val p = palette()
+        val a = sin(t * Math.PI * 2 / 14000.0).toFloat()
+        val b = sin(t * Math.PI * 2 / 17000.0).toFloat()
+        val d = sin(t * Math.PI * 2 / 12000.0).toFloat()
 
-        val p1 = sin(t * Math.PI * 2.0 / 14000.0).toFloat()
-        val p2 = sin(t * Math.PI * 2.0 / 17000.0).toFloat()
-        val p3 = sin(t * Math.PI * 2.0 / 12000.0).toFloat()
-
-        drawBlob(
-            c,
-            -80f + 189f * (1f + p1),
-            -96f + 162f * (1f + p1),
-            486f * (1.1f + .1f * p1),
-            colors.c1
-        )
-
-        drawBlob(
-            c,
-            1080f + 378f * (1f + p2),
-            768f - 135f * (1f + p2),
-            540f * (1f - .15f * p2),
-            colors.c2
-        )
-
-        drawBlob(
-            c,
-            54f + 216f * (1f + p3),
-            1920f - 384f - 162f * (1f + p3),
-            378f * (1.15f + .15f * p3),
-            colors.c3
-        )
+        blob(c, -80f + 189f * (1 + a), -96f + 162f * (1 + a), 486f * (1.1f + .1f * a), p.c1)
+        blob(c, 1080f + 378f * (1 + b), 768f - 135f * (1 + b), 540f * (1f - .15f * b), p.c2)
+        blob(c, 54f + 216f * (1 + d), 1920f - 384f - 162f * (1 + d), 378f * (1.15f + .15f * d), p.c3)
 
         val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f,
-                0f,
-                0f,
-                1920f,
+                0f, 0f, 0f, 1920f,
                 intArrayOf(
                     0x40000000,
                     0x80000000.toInt(),
@@ -272,13 +163,7 @@ class ShortVisualRenderer(
         c.drawRect(0f, 0f, 1080f, 1920f, shade)
     }
 
-    private fun drawBlob(
-        c: Canvas,
-        x: Float,
-        y: Float,
-        radius: Float,
-        color: Int
-    ) {
+    private fun blob(c: Canvas, x: Float, y: Float, radius: Float, color: Int) {
         val center = Color.argb(
             205,
             Color.red(color),
@@ -298,11 +183,7 @@ class ShortVisualRenderer(
                 x,
                 y,
                 radius,
-                intArrayOf(
-                    center,
-                    middle,
-                    Color.TRANSPARENT
-                ),
+                intArrayOf(center, middle, Color.TRANSPARENT),
                 floatArrayOf(0f, .55f, 1f),
                 Shader.TileMode.CLAMP
             )
@@ -311,21 +192,104 @@ class ShortVisualRenderer(
         c.drawCircle(x, y, radius, paint)
     }
 
-    // ---------------------------------------------------------
-    // DISCO
-    // ---------------------------------------------------------
+    private fun drawIntroCard(c: Canvas, progress: Float) {
+        val opacity = ((1f - smooth(progress)) * 255).toInt().coerceIn(0, 255)
+        if (opacity <= 0) return
 
-    private fun drawDisc(
-        c: Canvas,
-        t: Long,
-        transition: Float
-    ) {
+        val image = cover
+        val size = 626f
+        val cx = 540f
+        val cy = 650f
+
+        val path = Path().apply {
+            addRoundRect(
+                cx - size / 2,
+                cy - size / 2,
+                cx + size / 2,
+                cy + size / 2,
+                170f,
+                170f,
+                Path.Direction.CW
+            )
+        }
+
+        c.drawPath(
+            path,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0x33FFFFFF
+            }
+        )
+
+        if (image != null && !image.isRecycled) {
+            c.save()
+            c.clipPath(path)
+
+            rect.set(
+                cx - size / 2,
+                cy - size / 2,
+                cx + size / 2,
+                cy + size / 2
+            )
+
+            c.drawBitmap(image, null, rect, bitmapPaint)
+            c.restore()
+        } else {
+            c.drawPath(
+                path,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        cx - size / 2,
+                        cy - size / 2,
+                        cx + size / 2,
+                        cy + size / 2,
+                        palette().c1,
+                        palette().c2,
+                        Shader.TileMode.CLAMP
+                    )
+                }
+            )
+        }
+
+        val cleanTitle = title.ifBlank { "Título da música" }
+        val cleanArtist = artist.ifBlank { "Nome do artista" }
+
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            typeface = heavy
+            textAlign = Paint.Align.CENTER
+            alpha = opacity
+        }
+
+        var ts = 86f
+
+        while (ts > 28f) {
+            tp.textSize = ts
+            if (tp.measureText(cleanTitle) <= 970f) break
+            ts -= 2f
+        }
+
+        tp.textSize = ts
+        c.drawText(cleanTitle, 540f, 1110f, tp)
+
+        val ap = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xD9FFFFFF.toInt()
+            typeface = bold
+            textAlign = Paint.Align.CENTER
+            textSize = 49.7f
+            alpha = opacity
+        }
+
+        fitText(ap, cleanArtist, 950f, 28f)
+        c.drawText(cleanArtist, 540f, 1185f, ap)
+    }
+
+    private fun drawDiscAndMetadata(c: Canvas, t: Long, transition: Float) {
         val eased = smooth(transition)
 
-        val size = 626f + (367f - 626f) * eased
-
-        val cx = 540f + (245f - 540f) * eased
-        val cy = 650f + (310f - 650f) * eased
+        val discSize = 367.2f
+        val cx = 248.4f + (245f - 248.4f) * eased
+        val cy = 334.8f + (310f - 334.8f) * eased
+        val size = discSize + (367f - discSize) * eased
 
         val rotation = if (t > 2200L) {
             (t - 2200L) * 360f / 16000f
@@ -345,29 +309,24 @@ class ShortVisualRenderer(
             }
         )
 
-        val path = Path().apply {
-            addCircle(
-                cx,
-                cy,
-                size / 2f,
-                Path.Direction.CW
-            )
+        val circle = Path().apply {
+            addCircle(cx, cy, size / 2f, Path.Direction.CW)
         }
 
         val image = cover
 
         if (image != null && !image.isRecycled) {
             c.save()
-            c.clipPath(path)
+            c.clipPath(circle)
 
             rect.set(
-                cx - size / 2f,
-                cy - size / 2f,
-                cx + size / 2f,
-                cy + size / 2f
+                cx - size / 2,
+                cy - size / 2,
+                cx + size / 2,
+                cy + size / 2
             )
 
-            c.drawBitmap(image, null, rect, coverPaint)
+            c.drawBitmap(image, null, rect, bitmapPaint)
             c.restore()
         } else {
             c.drawCircle(
@@ -391,15 +350,6 @@ class ShortVisualRenderer(
         c.drawCircle(
             cx,
             cy,
-            size * .41f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0x22FFFFFF
-            }
-        )
-
-        c.drawCircle(
-            cx,
-            cy,
             size * .055f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(9, 9, 13)
@@ -418,218 +368,136 @@ class ShortVisualRenderer(
         )
 
         c.restoreToCount(save)
-    }
 
-    // ---------------------------------------------------------
-    // INTRODUÇÃO
-    // ---------------------------------------------------------
+        val opacity = (smooth(transition) * 255).toInt().coerceIn(0, 255)
+        if (opacity == 0) return
 
-    private fun drawIntroText(
-        c: Canvas,
-        t: Long,
-        transition: Float
-    ) {
-        val opacity = (
-            (1f - smooth(transition)) * 255f
-        ).toInt().coerceIn(0, 255)
-
-        if (opacity <= 0) return
+        // Bloco de título e artista centrado, seguindo a proporção do HTML.
+        val left = 485f
+        val right = 907.2f
+        val centerX = (left + right) / 2f
+        val width = right - left
 
         val cleanTitle = title.ifBlank { "Título da música" }
         val cleanArtist = artist.ifBlank { "Nome do artista" }
 
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             typeface = heavy
             textAlign = Paint.Align.CENTER
             alpha = opacity
         }
 
-        var size = 80f
+        var titleSize = 97.2f // 9cqw
 
-        while (size > 28f) {
-            titlePaint.textSize = size
-            if (titlePaint.measureText(cleanTitle) <= 940f) break
-            size -= 2f
-        }
-
-        titlePaint.textSize = size
-
-        c.drawText(
-            cleanTitle,
-            540f,
-            1110f,
-            titlePaint
-        )
-
-        val artistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xD9FFFFFF.toInt()
-            typeface = bold
-            textAlign = Paint.Align.CENTER
-            textSize = 46f
-            alpha = opacity
-        }
-
-        c.drawText(
-            cleanArtist,
-            540f,
-            1185f,
-            artistPaint
-        )
-    }
-
-    // ---------------------------------------------------------
-    // TÍTULO, ARTISTA E BARRA DE PROGRESSO
-    // ---------------------------------------------------------
-
-    private fun drawMetadata(
-        c: Canvas,
-        t: Long,
-        transition: Float
-    ) {
-        val opacity = (
-            smooth(transition) * 255f
-        ).toInt().coerceIn(0, 255)
-
-        if (opacity <= 0) return
-
-        val left = 485f
-        val right = 1010f
-        val maxWidth = right - left
-
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            typeface = heavy
-            textAlign = Paint.Align.LEFT
-            alpha = opacity
-        }
-
-        val cleanTitle = title.ifBlank { "Título da música" }
-
-        var titleSize = 58f
-
-        while (titleSize > 25f) {
-            titlePaint.textSize = titleSize
-            if (titlePaint.measureText(cleanTitle) <= maxWidth) break
+        while (titleSize > 34f) {
+            tp.textSize = titleSize
+            if (tp.measureText(cleanTitle) <= width) break
             titleSize -= 1f
         }
 
-        titlePaint.textSize = titleSize
+        tp.textSize = titleSize
+        c.drawText(cleanTitle, centerX, 300f, tp)
 
-        c.drawText(cleanTitle, left, 235f, titlePaint)
-
-        val artistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val ap = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xD9FFFFFF.toInt()
             typeface = bold
-            textAlign = Paint.Align.LEFT
+            textAlign = Paint.Align.CENTER
             alpha = opacity
         }
 
-        val cleanArtist = artist.ifBlank { "Nome do artista" }
+        var artistSize = titleSize * (4.4f / 9f)
 
-        var artistSize = 28f
-
-        while (artistSize > 18f) {
-            artistPaint.textSize = artistSize
-            if (artistPaint.measureText(cleanArtist) <= maxWidth) break
+        while (artistSize > 28f) {
+            ap.textSize = artistSize
+            if (ap.measureText(cleanArtist) <= width) break
             artistSize -= 1f
         }
 
-        artistPaint.textSize = artistSize
+        ap.textSize = artistSize
+        c.drawText(cleanArtist, centerX, 355f, ap)
 
-        c.drawText(cleanArtist, left, 305f, artistPaint)
-
-        val progress = (
-            t.toFloat() / max(1L, durationMs)
-        ).coerceIn(0f, 1f)
+        val progress = (t.toFloat() / max(1L, durationMs)).coerceIn(0f, 1f)
 
         barPaint.color = 0x55FFFFFF
-
-        rect.set(left, 350f, right, 359f)
+        rect.set(left, 400f, right, 409f)
         c.drawRoundRect(rect, 8f, 8f, barPaint)
 
         barPaint.color = Color.WHITE
-        rect.right = left + maxWidth * progress
+        rect.right = left + width * progress
 
         if (rect.right > rect.left) {
             c.drawRoundRect(rect, 8f, 8f, barPaint)
         }
     }
 
-    // ---------------------------------------------------------
-    // LETRAS — COMPORTAMENTO DO HTML ORIGINAL
-    // ---------------------------------------------------------
+    private fun fitText(
+        paint: Paint,
+        text: String,
+        maxWidth: Float,
+        minSize: Float
+    ) {
+        var size = paint.textSize
+
+        while (size > minSize) {
+            paint.textSize = size
+            if (paint.measureText(text) <= maxWidth) return
+            size -= 1f
+        }
+
+        paint.textSize = minSize
+    }
 
     private fun wrapLyric(text: String): List<String> {
-        val maxWidth = 1080f - lyricLeft - lyricRight
+        val width = 1080f - lyricLeft - lyricRight
         val result = mutableListOf<String>()
-
         val words = text.trim().split(Regex("\\s+"))
-        var current = ""
 
-        lyricPaint.textSize = lyricSize
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = heavy
+            textSize = lyricSize
+        }
+
+        var line = ""
 
         for (word in words) {
-            val candidate = if (current.isEmpty()) {
-                word
-            } else {
-                "$current $word"
-            }
+            val candidate = if (line.isEmpty()) word else "$line $word"
 
-            if (lyricPaint.measureText(candidate) <= maxWidth || current.isEmpty()) {
-                current = candidate
+            if (paint.measureText(candidate) <= width || line.isEmpty()) {
+                line = candidate
             } else {
-                result.add(current)
-                current = word
+                result.add(line)
+                line = word
             }
         }
 
-        if (current.isNotEmpty()) result.add(current)
+        if (line.isNotEmpty()) result.add(line)
 
         return result.ifEmpty { listOf("") }
     }
 
-    private fun lyricLayouts(): List<LyricLayout> {
-        return lyrics.map { lyric ->
-            val wrapped = wrapLyric(lyric.text)
-            val height =
-                wrapped.size * lyricLineHeight +
-                lyricPadding
-
-            LyricLayout(
-                lyric.text,
-                wrapped,
-                height
-            )
-        }
+    private fun lyricLayouts(): List<LyricLayout> = lyrics.map { lyric ->
+        val wrapped = wrapLyric(lyric.text)
+        LyricLayout(
+            wrapped,
+            wrapped.size * lyricLineHeight + lyricPadding
+        )
     }
 
-    private fun drawLyrics(
-        c: Canvas,
-        t: Long,
-        transition: Float
-    ) {
-        if (lyrics.isEmpty()) return
+    private fun drawLyrics(c: Canvas, t: Long) {
+        if (lyrics.isEmpty() || t < 2200L) return
 
-        val intro = 2200L
-        if (t < intro) return
-
-        val entry = (
-            (t - intro) / 850f
-        ).coerceIn(0f, 1f)
-
-        val entryEase = smooth(entry)
+        val entryProgress = ((t - 2200L) / 850f).coerceIn(0f, 1f)
+        val entryEase = smooth(entryProgress)
         val opacity = (entryEase * 255f).toInt()
 
         val layouts = lyricLayouts()
         if (layouts.isEmpty()) return
 
-        // O HTML usa o tempo global para determinar a linha ativa.
+        // Mantém -1 antes da primeira marca temporal, tal como o HTML.
         val current = lyrics.indexOfLast {
             t >= it.timeMs
-        }.coerceAtLeast(0)
-
-        val safeCurrent = current.coerceAtMost(layouts.lastIndex)
+        }
 
         // Calcula a posição vertical acumulada de cada linha.
         val offsets = FloatArray(layouts.size)
@@ -640,43 +508,49 @@ class ShortVisualRenderer(
             accumulated += layout.height
         }
 
+        // HTML: top 58cqw e bottom 42cqw.
+        // Em 1080x1920, a área de letras tem 840 px de altura.
         val viewportHeight = 1920f - lyricTop - lyricBottom
-
-        // A linha ativa fica a 30% da altura da zona,
-        // exatamente como no HTML original.
         val activeCenter = viewportHeight * .30f
 
-        val currentCenter =
-            offsets[safeCurrent] + layouts[safeCurrent].height / 2f
+        val safeCurrent = current.coerceIn(0, layouts.lastIndex)
 
-        val targetScroll = activeCenter - currentCenter
-
-        // A deslocação entre linhas é interpolada suavemente
-        // durante 600 ms, como a transição CSS original.
-        val previousScroll = if (safeCurrent > 0) {
+        val targetScroll = if (current >= 0) {
             activeCenter - (
-                offsets[safeCurrent - 1] +
-                layouts[safeCurrent - 1].height / 2f
+                offsets[safeCurrent] + layouts[safeCurrent].height / 2f
             )
         } else {
             0f
         }
 
-        val lineStart = lyrics[safeCurrent].timeMs
+        val previousScroll = if (current > 0) {
+            activeCenter - (
+                offsets[current - 1] + layouts[current - 1].height / 2f
+            )
+        } else {
+            0f
+        }
+
+        val lineStart = if (current >= 0) {
+            lyrics[safeCurrent].timeMs
+        } else {
+            0L
+        }
+
         val scrollProgress = (
             (t - lineStart).toFloat() / 600f
         ).coerceIn(0f, 1f)
 
         val scrollEase = smooth(scrollProgress)
 
-        val scroll = if (safeCurrent > 0) {
-            previousScroll +
-                (targetScroll - previousScroll) * scrollEase
+        val scroll = if (current >= 0) {
+            previousScroll + (targetScroll - previousScroll) * scrollEase
         } else {
-            targetScroll
+            0f
         }
 
-        val entryOffset = (1f - entryEase) * 54f
+        // HTML: translateY(5cqw) na entrada.
+        val entranceOffset = (1f - entryEase) * 54f
 
         val layer = c.saveLayer(
             0f,
@@ -695,8 +569,8 @@ class ShortVisualRenderer(
         )
 
         layouts.forEachIndexed { index, layout ->
-            val active = index == safeCurrent
-            val past = index < safeCurrent
+            val active = index == current
+            val past = index < current
 
             val scale = if (active) 1f else .92f
 
@@ -707,11 +581,7 @@ class ShortVisualRenderer(
             }
 
             val center = offsets[index] + layout.height / 2f
-
-            val y = lyricTop +
-                center +
-                scroll +
-                entryOffset
+            val y = lyricTop + center + scroll + entranceOffset
 
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = heavy
@@ -722,19 +592,10 @@ class ShortVisualRenderer(
             }
 
             val save = c.save()
-
-            // O HTML usa transform-origin: left center.
-            c.scale(
-                scale,
-                scale,
-                lyricLeft,
-                y
-            )
+            c.scale(scale, scale, lyricLeft, y)
 
             val firstBaseline =
-                y - layout.height / 2f +
-                lyricPadding / 2f +
-                lyricSize
+                y - layout.height / 2f + lyricPadding / 2f + lyricSize
 
             layout.lines.forEachIndexed { lineIndex, line ->
                 c.drawText(
@@ -750,8 +611,8 @@ class ShortVisualRenderer(
 
         c.restore()
 
-        // Máscara de transparência superior e inferior:
-        // transparente, 14%, 82%, transparente.
+        // Gradiente-máscara do HTML:
+        // transparente em 0%, opaco entre 14%-82%, fade no fim.
         val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f,
@@ -767,6 +628,7 @@ class ShortVisualRenderer(
                 floatArrayOf(0f, .14f, .82f, 1f),
                 Shader.TileMode.CLAMP
             )
+
             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
         }
 
@@ -782,18 +644,10 @@ class ShortVisualRenderer(
         c.restoreToCount(layer)
     }
 
-    // ---------------------------------------------------------
-    // ANIMAÇÃO
-    // ---------------------------------------------------------
-
     private fun smooth(value: Float): Float {
         val x = value.coerceIn(0f, 1f)
         return x * x * (3f - 2f * x)
     }
-
-    // ---------------------------------------------------------
-    // ZONAS SEGURAS
-    // ---------------------------------------------------------
 
     private fun drawSafeZones(c: Canvas) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -806,20 +660,7 @@ class ShortVisualRenderer(
             )
         }
 
-        c.drawRect(
-            0f,
-            70f,
-            1080f,
-            1850f,
-            paint
-        )
-
-        c.drawRect(
-            45f,
-            180f,
-            1035f,
-            1660f,
-            paint
-        )
+        c.drawRect(0f, 70f, 1080f, 1850f, paint)
+        c.drawRect(45f, 180f, 1035f, 1660f, paint)
     }
 }
