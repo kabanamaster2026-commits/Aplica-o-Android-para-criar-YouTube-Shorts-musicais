@@ -2,6 +2,10 @@
 name: Install native Kotlin Compose project
 
 on:
+  push:
+    branches:
+      - native-kotlin-compose
+
   workflow_dispatch:
 
 permissions:
@@ -12,42 +16,41 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout selected branch
+      - name: Checkout native branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          ref: native-kotlin-compose
           fetch-depth: 0
 
-      - name: Check and extract ZIP
+      - name: Check ZIP
         run: |
           set -e
 
-          ZIP_FILE="KMShortsNative_GitHub.zip"
-
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERRO: Não foi encontrado $ZIP_FILE na raiz."
+          if [ ! -f "KMShortsNative_GitHub.zip" ]; then
+            echo "ERRO: KMShortsNative_GitHub.zip não encontrado na raiz."
             exit 1
           fi
 
-          mkdir -p /tmp/kmshorts
+      - name: Extract native project
+        run: |
+          set -e
 
-          unzip -q "$ZIP_FILE" -d /tmp/kmshorts
+          mkdir -p /tmp/kmshorts
+          unzip -q KMShortsNative_GitHub.zip -d /tmp/kmshorts
 
           SOURCE="/tmp/kmshorts/native-kotlin-compose"
 
           if [ ! -f "$SOURCE/settings.gradle.kts" ]; then
-            echo "ERRO: A estrutura do projeto Kotlin não está correta."
-            find /tmp/kmshorts -maxdepth 3 -type f
+            echo "ERRO: Estrutura do projeto Kotlin inválida."
             exit 1
           fi
 
           mkdir -p native-kotlin-compose
-
           cp -R "$SOURCE/." native-kotlin-compose/
 
-          rm "$ZIP_FILE"
+          rm KMShortsNative_GitHub.zip
 
-      - name: Commit native project
+      - name: Save project in GitHub
         run: |
           set -e
 
@@ -61,5 +64,5 @@ jobs:
             echo "Não existem alterações para guardar."
           else
             git commit -m "Install native Kotlin Compose project"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            git push origin HEAD:native-kotlin-compose
           fi
