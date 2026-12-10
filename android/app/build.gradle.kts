@@ -1,3 +1,4 @@
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -5,7 +6,12 @@ plugins {
 
 android {
     namespace = "com.kabanamaster.km_shorts.km_shorts"
-    compileSdk = 37
+
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.kabanamaster.km_shorts.km_shorts"
