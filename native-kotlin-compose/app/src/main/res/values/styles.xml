@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.KMShorts" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#B68CFF</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#08080D</item>
+        <item name="android:statusBarColor">#08080D</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
