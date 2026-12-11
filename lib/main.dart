@@ -705,6 +705,8 @@ class _EditorScreenState extends State<EditorScreen> {
         audioPath: audioPath!,
         segmentStart: segmentStart,
         segmentEnd: segmentEnd,
+        title: titleController.text.trim(),
+        artist: artistController.text.trim(),
       );
 
       if (!mounted) return;
