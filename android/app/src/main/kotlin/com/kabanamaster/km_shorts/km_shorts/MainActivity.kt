@@ -33,10 +33,13 @@ class MainActivity : FlutterActivity() {
     private var frameDirectory: File? = null
     private var totalFrames = 0
     private var currentFrame = 0
-    private var renderFps = 30
+    private var renderFps = 20
 
+    // A interface continua a ser desenhada em 360x640.
+    // A captura é ampliada para 1080x1920.
     private val renderWidth = 360
     private val renderHeight = 640
+    private val outputScale = 3
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -59,7 +62,7 @@ class MainActivity : FlutterActivity() {
 
                     val dataJson = call.argument<String>("dataJson")
                     val duration = call.argument<Double>("duration")
-                    val fps = call.argument<Int>("fps") ?: 30
+                    val fps = call.argument<Int>("fps") ?: 20
                     val outputPath = call.argument<String>("outputDir")
 
                     if (
@@ -114,6 +117,7 @@ class MainActivity : FlutterActivity() {
         renderResult = result
         renderFps = fps
 
+        // Calcular apenas os fotogramas do excerto.
         totalFrames = ceil(duration * fps)
             .toInt()
             .coerceAtLeast(1)
@@ -156,7 +160,7 @@ class MainActivity : FlutterActivity() {
             webView.settings.javaScriptEnabled = true
             webView.settings.domStorageEnabled = true
 
-            // Mantém a renderização por software para a captura do WebView.
+            // Mantém a captura compatível com Canvas de software.
             webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
 
             webView.layoutParams = FrameLayout.LayoutParams(
@@ -164,6 +168,7 @@ class MainActivity : FlutterActivity() {
                 renderHeight
             )
 
+            // Colocar a WebView fora da área visível.
             webView.translationX = -2000f
             webView.translationY = 0f
 
@@ -257,9 +262,9 @@ class MainActivity : FlutterActivity() {
     /*
      * CAPTURA DOS FOTOGRAMAS
      *
-     * Cada fotograma é calculado com base no tempo real do vídeo.
-     * Depois de atualizar o HTML, aguardamos dois ciclos de desenho
-     * antes de capturar a imagem.
+     * Cada imagem corresponde ao tempo exato do vídeo.
+     * Depois de atualizar o HTML, aguardamos apenas um
+     * ciclo de desenho antes de guardar a imagem.
      */
 
     private fun captureNextFrame() {
@@ -276,24 +281,18 @@ class MainActivity : FlutterActivity() {
             "window.kmRenderFrame($seconds);"
         ) {
 
-            if (renderWebView !== webView) return@evaluateJavascript
+            if (renderWebView !== webView) {
+                return@evaluateJavascript
+            }
 
-            // Primeiro ciclo: permite atualizar o layout.
+            // Um único ciclo de desenho em vez de dois.
             webView.postOnAnimation {
 
                 if (renderWebView !== webView) {
                     return@postOnAnimation
                 }
 
-                // Segundo ciclo: permite concluir o desenho visual.
-                webView.postOnAnimation {
-
-                    if (renderWebView !== webView) {
-                        return@postOnAnimation
-                    }
-
-                    captureCurrentFrame(webView)
-                }
+                captureCurrentFrame(webView)
             }
         }
     }
@@ -305,16 +304,24 @@ class MainActivity : FlutterActivity() {
     private fun captureCurrentFrame(webView: WebView) {
         if (renderWebView !== webView) return
 
+        var bitmap: Bitmap? = null
+
         try {
-            val bitmap = Bitmap.createBitmap(
-                renderWidth * 3,
-                renderHeight * 3,
+            val outputWidth = renderWidth * outputScale
+            val outputHeight = renderHeight * outputScale
+
+            bitmap = Bitmap.createBitmap(
+                outputWidth,
+                outputHeight,
                 Bitmap.Config.ARGB_8888
             )
 
             val canvas = Canvas(bitmap)
             canvas.drawColor(Color.rgb(5, 5, 9))
-            canvas.scale(3f, 3f)
+            canvas.scale(
+                outputScale.toFloat(),
+                outputScale.toFloat()
+            )
 
             webView.draw(canvas)
 
@@ -327,18 +334,20 @@ class MainActivity : FlutterActivity() {
             )
 
             val frameIndex = currentFrame
+            val frameBitmap = bitmap
 
+            // Guardar a imagem fora da thread principal.
             renderExecutor.execute {
                 try {
                     FileOutputStream(outputFile).use { stream ->
-                        bitmap.compress(
+                        frameBitmap.compress(
                             Bitmap.CompressFormat.JPEG,
-                            95,
+                            90,
                             stream
                         )
                     }
 
-                    bitmap.recycle()
+                    frameBitmap.recycle()
 
                     mainHandler.post {
                         if (renderWebView === webView) {
@@ -348,7 +357,9 @@ class MainActivity : FlutterActivity() {
                     }
 
                 } catch (e: Exception) {
-                    bitmap.recycle()
+                    if (!frameBitmap.isRecycled) {
+                        frameBitmap.recycle()
+                    }
 
                     mainHandler.post {
                         finishWithError(
@@ -359,7 +370,15 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+            bitmap = null
+
         } catch (e: Exception) {
+            bitmap?.let {
+                if (!it.isRecycled) {
+                    it.recycle()
+                }
+            }
+
             finishWithError(
                 "FRAME_CAPTURE_ERROR",
                 e.message ?: "Erro ao capturar uma imagem."
