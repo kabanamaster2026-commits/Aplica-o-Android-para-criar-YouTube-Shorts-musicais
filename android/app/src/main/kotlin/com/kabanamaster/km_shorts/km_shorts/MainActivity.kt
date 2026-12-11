@@ -598,7 +598,7 @@ viewContext.assets.open("shorts_preview.html").use { }
 
 // Abrir diretamente o ficheiro HTML original da aplicação.
 loadUrl("file:///android_asset/shorts_preview.html")
-                            )
+                            
                         } catch (e: Exception) {
                             Log.e(
                                 "KMShortsWeb",
