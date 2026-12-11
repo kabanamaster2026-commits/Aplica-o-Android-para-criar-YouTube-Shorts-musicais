@@ -1,4 +1,3 @@
-
 package com.kabanamaster.km_shorts.km_shorts
 
 import android.content.Context
@@ -306,9 +305,17 @@ private fun KMShortsApp() {
         }
     }
 
-    DisposableEffect(previewWebView) {
+    // CORREÇÃO: o efeito deixa de depender da alteração da referência do WebView.
+    DisposableEffect(Unit) {
         onDispose {
-            previewWebView?.destroy()
+            previewWebView?.let { webView ->
+                webView.stopLoading()
+                webView.loadUrl("about:blank")
+                webView.destroy()
+            }
+
+            previewWebView = null
+            webReady = false
         }
     }
 
@@ -606,7 +613,7 @@ private fun KMShortsApp() {
                 )
             }
 
-            Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(18.dp))
             SectionTitle("SELEÇÃO EXATA DO EXCERTO")
             Spacer(Modifier.height(8.dp))
 
