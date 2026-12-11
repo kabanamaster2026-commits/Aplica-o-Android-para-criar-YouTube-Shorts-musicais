@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -19,6 +18,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 
 class MainActivity : FlutterActivity() {
@@ -35,11 +35,14 @@ class MainActivity : FlutterActivity() {
     private var currentFrame = 0
     private var renderFps = 20
 
-    // A interface continua a ser desenhada em 360x640.
-    // A captura é ampliada para 1080x1920.
-    private val renderWidth = 360
-    private val renderHeight = 640
-    private val outputScale = 3
+    private val isCancelled = AtomicBoolean(false)
+
+    /*
+     * A captura é feita diretamente em 1080x1920.
+     * Não ampliamos uma imagem pequena posteriormente.
+     */
+    private val renderWidth = 1080
+    private val renderHeight = 1920
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -116,8 +119,8 @@ class MainActivity : FlutterActivity() {
     ) {
         renderResult = result
         renderFps = fps
+        isCancelled.set(false)
 
-        // Calcular apenas os fotogramas do excerto.
         totalFrames = ceil(duration * fps)
             .toInt()
             .coerceAtLeast(1)
@@ -159,17 +162,19 @@ class MainActivity : FlutterActivity() {
             webView.setBackgroundColor(Color.rgb(5, 5, 9))
             webView.settings.javaScriptEnabled = true
             webView.settings.domStorageEnabled = true
+            webView.settings.loadsImagesAutomatically = true
+            webView.settings.allowFileAccess = true
 
-            // Mantém a captura compatível com Canvas de software.
-            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-
+            /*
+             * Não forçamos a camada de software.
+             * Mantemos a configuração normal da WebView.
+             */
             webView.layoutParams = FrameLayout.LayoutParams(
                 renderWidth,
                 renderHeight
             )
 
-            // Colocar a WebView fora da área visível.
-            webView.translationX = -2000f
+            webView.translationX = -3000f
             webView.translationY = 0f
 
             root.addView(webView)
@@ -185,7 +190,12 @@ class MainActivity : FlutterActivity() {
                 )
             )
 
-            webView.layout(0, 0, renderWidth, renderHeight)
+            webView.layout(
+                0,
+                0,
+                renderWidth,
+                renderHeight
+            )
 
             webView.webViewClient = object : WebViewClient() {
 
@@ -195,7 +205,10 @@ class MainActivity : FlutterActivity() {
                 ) {
                     super.onPageFinished(view, url)
 
-                    if (renderWebView !== webView) return
+                    if (
+                        isCancelled.get() ||
+                        renderWebView !== webView
+                    ) return
 
                     val encoded = Base64.encodeToString(
                         dataJson.toByteArray(Charsets.UTF_8),
@@ -208,7 +221,9 @@ class MainActivity : FlutterActivity() {
                         ")); true;"
 
                     webView.evaluateJavascript(javascript) {
-                        waitForDataReady(webView, 150)
+                        if (!isCancelled.get()) {
+                            waitForDataReady(webView, 150)
+                        }
                     }
                 }
             }
@@ -220,7 +235,7 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             finishWithError(
                 "WEBVIEW_ERROR",
-                e.message ?: "Não foi possível preparar a preview."
+                e.message ?: "Não foi possível preparar a pré-visualização."
             )
         }
     }
@@ -229,15 +244,19 @@ class MainActivity : FlutterActivity() {
         webView: WebView,
         attemptsLeft: Int
     ) {
-        if (renderWebView !== webView) return
+        if (
+            isCancelled.get() ||
+            renderWebView !== webView
+        ) return
 
         webView.evaluateJavascript(
             "window.kmDataReady === true;"
         ) { value ->
 
-            if (renderWebView !== webView) {
-                return@evaluateJavascript
-            }
+            if (
+                isCancelled.get() ||
+                renderWebView !== webView
+            ) return@evaluateJavascript
 
             if (value == "true") {
                 currentFrame = 0
@@ -259,16 +278,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /*
-     * CAPTURA DOS FOTOGRAMAS
-     *
-     * Cada imagem corresponde ao tempo exato do vídeo.
-     * Depois de atualizar o HTML, aguardamos apenas um
-     * ciclo de desenho antes de guardar a imagem.
-     */
-
     private fun captureNextFrame() {
         val webView = renderWebView ?: return
+
+        if (isCancelled.get()) return
 
         if (currentFrame >= totalFrames) {
             finishRendering()
@@ -281,47 +294,44 @@ class MainActivity : FlutterActivity() {
             "window.kmRenderFrame($seconds);"
         ) {
 
-            if (renderWebView !== webView) {
-                return@evaluateJavascript
-            }
+            if (
+                isCancelled.get() ||
+                renderWebView !== webView
+            ) return@evaluateJavascript
 
-            // Um único ciclo de desenho em vez de dois.
             webView.postOnAnimation {
 
-                if (renderWebView !== webView) {
-                    return@postOnAnimation
-                }
+                if (
+                    isCancelled.get() ||
+                    renderWebView !== webView
+                ) return@postOnAnimation
 
                 captureCurrentFrame(webView)
             }
         }
     }
 
-    /*
-     * DESENHAR E GUARDAR A IMAGEM
-     */
-
     private fun captureCurrentFrame(webView: WebView) {
-        if (renderWebView !== webView) return
+        if (
+            isCancelled.get() ||
+            renderWebView !== webView
+        ) return
 
         var bitmap: Bitmap? = null
 
         try {
-            val outputWidth = renderWidth * outputScale
-            val outputHeight = renderHeight * outputScale
-
+            /*
+             * Captura direta em 1080x1920.
+             * Sem scale(3) e sem ampliação posterior.
+             */
             bitmap = Bitmap.createBitmap(
-                outputWidth,
-                outputHeight,
+                renderWidth,
+                renderHeight,
                 Bitmap.Config.ARGB_8888
             )
 
             val canvas = Canvas(bitmap)
             canvas.drawColor(Color.rgb(5, 5, 9))
-            canvas.scale(
-                outputScale.toFloat(),
-                outputScale.toFloat()
-            )
 
             webView.draw(canvas)
 
@@ -336,21 +346,32 @@ class MainActivity : FlutterActivity() {
             val frameIndex = currentFrame
             val frameBitmap = bitmap
 
-            // Guardar a imagem fora da thread principal.
             renderExecutor.execute {
                 try {
+                    if (isCancelled.get()) {
+                        if (!frameBitmap.isRecycled) {
+                            frameBitmap.recycle()
+                        }
+                        return@execute
+                    }
+
                     FileOutputStream(outputFile).use { stream ->
                         frameBitmap.compress(
                             Bitmap.CompressFormat.JPEG,
-                            90,
+                            88,
                             stream
                         )
                     }
 
-                    frameBitmap.recycle()
+                    if (!frameBitmap.isRecycled) {
+                        frameBitmap.recycle()
+                    }
 
                     mainHandler.post {
-                        if (renderWebView === webView) {
+                        if (
+                            !isCancelled.get() &&
+                            renderWebView === webView
+                        ) {
                             currentFrame = frameIndex + 1
                             captureNextFrame()
                         }
@@ -362,10 +383,12 @@ class MainActivity : FlutterActivity() {
                     }
 
                     mainHandler.post {
-                        finishWithError(
-                            "FRAME_WRITE_ERROR",
-                            e.message ?: "Erro ao guardar uma imagem."
-                        )
+                        if (!isCancelled.get()) {
+                            finishWithError(
+                                "FRAME_WRITE_ERROR",
+                                e.message ?: "Erro ao guardar uma imagem."
+                            )
+                        }
                     }
                 }
             }
@@ -386,11 +409,9 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /*
-     * TERMINAR RENDERIZAÇÃO
-     */
-
     private fun finishRendering() {
+        if (isCancelled.get()) return
+
         val path = frameDirectory?.absolutePath
 
         cleanWebView()
@@ -409,14 +430,12 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /*
-     * ERROS
-     */
-
     private fun finishWithError(
         code: String,
         message: String
     ) {
+        if (isCancelled.get()) return
+
         cleanWebView()
 
         val result = renderResult
@@ -425,18 +444,16 @@ class MainActivity : FlutterActivity() {
         result?.error(code, message, null)
     }
 
-    /*
-     * CANCELAR EXPORTAÇÃO
-     */
-
     private fun cancelFrameRendering() {
-        cleanWebView()
+        isCancelled.set(true)
 
-        val result = renderResult
-        renderResult = null
+        cleanWebView()
 
         frameDirectory?.deleteRecursively()
         frameDirectory = null
+
+        val result = renderResult
+        renderResult = null
 
         result?.error(
             "RENDER_CANCELLED",
@@ -444,10 +461,6 @@ class MainActivity : FlutterActivity() {
             null
         )
     }
-
-    /*
-     * LIMPEZA
-     */
 
     private fun cleanWebView() {
         mainHandler.removeCallbacksAndMessages(null)
@@ -464,7 +477,7 @@ class MainActivity : FlutterActivity() {
         renderWebView = null
 
         try {
-            renderExecutor.shutdown()
+            renderExecutor.shutdownNow()
         } catch (_: Exception) {
         }
 
@@ -472,6 +485,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        isCancelled.set(true)
         cleanWebView()
         super.onDestroy()
     }
