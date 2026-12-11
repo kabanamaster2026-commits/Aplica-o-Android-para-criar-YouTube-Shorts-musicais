@@ -11,8 +11,10 @@ android {
         applicationId = "com.kabanamaster.km_shorts.km_shorts"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+
+        // A exportação 1080p necessita de espaço de memória adequado.
     }
 
     sourceSets {
@@ -59,6 +61,7 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-common:1.8.0")
+    implementation("androidx.media3:media3-transformer:1.8.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
