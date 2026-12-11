@@ -50,6 +50,7 @@ private val Panel = Color(0xFF15121D)
 private val Purple = Color(0xFF9860E8)
 private val LightPurple = Color(0xFFC9A3FF)
 private val Muted = Color(0xFF96909F)
+private val SuccessGreen = Color(0xFF55D68B)
 
 private data class LyricLine(
     val timeMs: Long,
@@ -68,7 +69,6 @@ private data class LyricsData(
 )
 
 class MainActivity : ComponentActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -82,6 +82,7 @@ private fun KMShortsApp() {
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+
     val player = remember {
         ExoPlayer.Builder(context).build()
     }
@@ -101,6 +102,7 @@ private fun KMShortsApp() {
 
     var durationMs by remember { mutableLongStateOf(0L) }
     var currentPositionMs by remember { mutableLongStateOf(0L) }
+
     var excerptStartMs by remember { mutableLongStateOf(0L) }
     var excerptEndMs by remember { mutableLongStateOf(0L) }
 
@@ -138,8 +140,7 @@ private fun KMShortsApp() {
 
             try {
 
-                statusMessage =
-                    "A procurar letras sincronizadas gratuitamente…"
+                statusMessage = "A procurar letras sincronizadas gratuitamente…"
 
                 val foundLyrics = withContext(Dispatchers.IO) {
                     searchLyrics(title, performer)
@@ -167,22 +168,23 @@ private fun KMShortsApp() {
                 }
 
                 statusMessage = when {
+                    lyrics.isNotEmpty() && lyricsSynced && coverData.isNotBlank() ->
+                        "Letra sincronizada encontrada! Capa encontrada. Confirma o resultado."
+
+                    lyrics.isNotEmpty() && lyricsSynced ->
+                        "Letra sincronizada encontrada! Carrega a capa manualmente se necessário."
+
                     lyrics.isNotEmpty() && coverData.isNotBlank() ->
-                        "Letras e capa encontradas. Confirma o resultado."
+                        "Letras e capa encontradas, mas as letras não estão sincronizadas."
 
                     lyrics.isNotEmpty() ->
-                        "Letras encontradas. Carrega a capa manualmente se necessário."
+                        "Letras encontradas, mas sem sincronização. Carrega a capa manualmente se necessário."
 
                     coverData.isNotBlank() ->
                         "Capa encontrada. Não foram encontradas letras."
 
                     else ->
                         "Sem resultados. Confirma o título e o artista."
-                }
-
-                if (lyrics.isNotEmpty() && !lyricsSynced) {
-                    statusMessage +=
-                        " As letras não têm tempos sincronizados."
                 }
 
             } catch (e: Exception) {
@@ -323,6 +325,9 @@ private fun KMShortsApp() {
                 if (excerptEndMs == 0L) {
                     excerptEndMs = actualDuration
                     endText = formatTime(actualDuration)
+                } else if (excerptEndMs > actualDuration) {
+                    excerptEndMs = actualDuration
+                    endText = formatTime(actualDuration)
                 }
             }
 
@@ -444,6 +449,708 @@ private fun KMShortsApp() {
         }
     }
 
+    @Composable
+    fun PreviewPanel(modifier: Modifier = Modifier) {
+
+        Column(modifier = modifier) {
+
+            SectionTitle("PRÉ-VISUALIZAÇÃO")
+            Spacer(Modifier.height(9.dp))
+
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(9f / 16f)
+                    .clip(RoundedCornerShape(18.dp)),
+
+                factory = { viewContext ->
+
+                    WebView(viewContext).apply {
+
+                        settings.javaScriptEnabled = true
+                        settings.allowFileAccess = true
+
+                        setBackgroundColor(
+                            android.graphics.Color.BLACK
+                        )
+
+                        isVerticalScrollBarEnabled = false
+                        isHorizontalScrollBarEnabled = false
+
+                        webViewClient = object : WebViewClient() {
+
+                            override fun onPageFinished(
+                                view: WebView?,
+                                url: String?
+                            ) {
+                                super.onPageFinished(view, url)
+                                webReady = true
+                            }
+                        }
+
+                        previewWebView = this
+
+                        loadUrl(
+                            "file:///android_asset/shorts_preview.html"
+                        )
+                    }
+                },
+
+                update = {
+                    previewWebView = it
+                }
+            )
+        }
+    }
+
+    @Composable
+    fun ControlsPanel(modifier: Modifier = Modifier) {
+
+        Column(modifier = modifier) {
+
+            SectionTitle("FICHEIROS")
+            Spacer(Modifier.height(9.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+
+                ImportButton(
+                    Modifier.weight(1f),
+                    Icons.Default.MusicNote,
+                    "MÚSICA"
+                ) {
+                    audioPicker.launch(arrayOf("audio/*"))
+                }
+
+                ImportButton(
+                    Modifier.weight(1f),
+                    Icons.Default.Image,
+                    "CAPA MANUAL"
+                ) {
+                    coverPicker.launch(arrayOf("image/*"))
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            SectionTitle("PESQUISA AUTOMÁTICA GRATUITA")
+            Spacer(Modifier.height(6.dp))
+
+            Text(
+                "Pesquisa de letras no LRCLIB e de capas no catálogo Apple. Sem chave API ou subscrição.",
+                color = Muted,
+                fontSize = 11.sp
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = songTitle,
+                onValueChange = { songTitle = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Nome da música") },
+                singleLine = true,
+                colors = fieldColors()
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = artist,
+                onValueChange = { artist = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Nome do artista") },
+                singleLine = true,
+                colors = fieldColors()
+            )
+
+            if (album.isNotBlank()) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    "Álbum: $album",
+                    color = Muted,
+                    fontSize = 10.sp
+                )
+            }
+
+            Spacer(Modifier.height(9.dp))
+
+            Button(
+                onClick = { searchTrackData() },
+                enabled = !busy &&
+                    exportJob == null &&
+                    songTitle.isNotBlank() &&
+                    artist.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Purple
+                )
+            ) {
+
+                if (busy) {
+
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(17.dp),
+                        strokeWidth = 2.dp
+                    )
+
+                } else {
+                    Icon(Icons.Default.Search, null)
+                }
+
+                Spacer(Modifier.width(7.dp))
+
+                Text(
+                    if (busy) "A PESQUISAR…"
+                    else "PROCURAR LETRAS E CAPA"
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
+            SectionTitle("SELEÇÃO EXATA DO EXCERTO")
+            Spacer(Modifier.height(8.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = Panel
+                )
+            ) {
+
+                Column(Modifier.padding(15.dp)) {
+
+                    Text(
+                        "Duração total: " + formatTime(durationMs),
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+
+                        OutlinedTextField(
+                            value = startText,
+                            onValueChange = { value ->
+
+                                startText = value
+                                val parsed = parseTime(value)
+
+                                if (
+                                    parsed != null &&
+                                    parsed >= 0L &&
+                                    parsed < excerptEndMs &&
+                                    (durationMs == 0L || parsed < durationMs)
+                                ) {
+                                    excerptStartMs = parsed
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Início") },
+                            singleLine = true,
+                            colors = fieldColors()
+                        )
+
+                        OutlinedTextField(
+                            value = endText,
+                            onValueChange = { value ->
+
+                                endText = value
+                                val parsed = parseTime(value)
+
+                                if (
+                                    parsed != null &&
+                                    parsed > excerptStartMs &&
+                                    (durationMs == 0L || parsed <= durationMs)
+                                ) {
+                                    excerptEndMs = parsed
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Fim") },
+                            singleLine = true,
+                            colors = fieldColors()
+                        )
+                    }
+
+                    Spacer(Modifier.height(7.dp))
+
+                    Text(
+                        "Formato: minutos:segundos.milissegundos",
+                        color = Muted,
+                        fontSize = 10.sp
+                    )
+
+                    if (durationMs > 0L) {
+
+                        Spacer(Modifier.height(14.dp))
+
+                        Text(
+                            "SELECIONA O EXCERTO NA BARRA",
+                            color = LightPurple,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+
+                        Spacer(Modifier.height(5.dp))
+
+                        val safeEnd = excerptEndMs
+                            .coerceIn(1L, durationMs)
+
+                        val safeStart = excerptStartMs
+                            .coerceIn(0L, safeEnd - 1L)
+
+                        RangeSlider(
+                            value = safeStart.toFloat()..safeEnd.toFloat(),
+
+                            onValueChange = { range ->
+
+                                var newStart = range.start
+                                    .toLong()
+                                    .coerceIn(0L, durationMs - 1L)
+
+                                var newEnd = range.endInclusive
+                                    .toLong()
+                                    .coerceIn(1L, durationMs)
+
+                                if (newEnd <= newStart) {
+                                    if (newStart < durationMs) {
+                                        newEnd = newStart + 1L
+                                    } else {
+                                        newStart = newEnd - 1L
+                                    }
+                                }
+
+                                excerptStartMs = newStart
+                                excerptEndMs = newEnd
+
+                                startText = formatTime(newStart)
+                                endText = formatTime(newEnd)
+
+                                if (
+                                    player.currentPosition < newStart ||
+                                    player.currentPosition >= newEnd
+                                ) {
+                                    player.seekTo(newStart)
+                                }
+                            },
+
+                            valueRange = 0f..durationMs.toFloat(),
+
+                            colors = SliderDefaults.colors(
+                                thumbColor = LightPurple,
+                                activeTrackColor = Purple,
+                                inactiveTrackColor = Color(0xFF393342)
+                            )
+                        )
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(
+                                    "INÍCIO",
+                                    color = Muted,
+                                    fontSize = 9.sp
+                                )
+                                Text(
+                                    formatTime(excerptStartMs),
+                                    color = LightPurple,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Text(
+                                    "FIM",
+                                    color = Muted,
+                                    fontSize = 9.sp
+                                )
+                                Text(
+                                    formatTime(excerptEndMs),
+                                    color = LightPurple,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        Divider(color = Color(0xFF393342))
+
+                        Spacer(Modifier.height(10.dp))
+
+                        Text(
+                            "POSIÇÃO DE REPRODUÇÃO",
+                            color = Muted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Slider(
+                            value = currentPositionMs
+                                .coerceIn(0L, durationMs)
+                                .toFloat(),
+
+                            onValueChange = {
+                                player.seekTo(it.toLong())
+                            },
+
+                            valueRange = 0f..durationMs.toFloat(),
+
+                            colors = SliderDefaults.colors(
+                                thumbColor = LightPurple,
+                                activeTrackColor = Purple,
+                                inactiveTrackColor = Color(0xFF393342)
+                            )
+                        )
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+
+                            Text(
+                                formatTime(currentPositionMs),
+                                color = Color.White,
+                                fontSize = 12.sp
+                            )
+
+                            Text(
+                                formatTime(durationMs),
+                                color = Muted,
+                                fontSize = 12.sp
+                            )
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+
+                            IconButton(
+                                onClick = {
+                                    player.seekTo(excerptStartMs)
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Default.SkipPrevious,
+                                    "Ir para o início",
+                                    tint = Color.White
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+
+                                    if (player.isPlaying) {
+                                        player.pause()
+                                    } else {
+
+                                        if (
+                                            player.currentPosition < excerptStartMs ||
+                                            player.currentPosition >= excerptEndMs
+                                        ) {
+                                            player.seekTo(excerptStartMs)
+                                        }
+
+                                        player.play()
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    if (isPlaying) {
+                                        Icons.Default.Pause
+                                    } else {
+                                        Icons.Default.PlayArrow
+                                    },
+                                    "Reproduzir ou pausar",
+                                    tint = LightPurple,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    player.pause()
+                                    player.seekTo(excerptStartMs)
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Default.Stop,
+                                    "Parar",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+
+                    } else {
+
+                        Spacer(Modifier.height(12.dp))
+
+                        Text(
+                            "Importa uma música para obter a duração.",
+                            color = Muted,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        "Duração do excerto: " +
+                            formatTime(
+                                (excerptEndMs - excerptStartMs)
+                                    .coerceAtLeast(0L)
+                            ),
+                        color = LightPurple,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            SectionTitle("EXPORTAÇÃO")
+            Spacer(Modifier.height(8.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = Panel
+                )
+            ) {
+
+                Column(Modifier.padding(15.dp)) {
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+
+                        Icon(
+                            Icons.Default.Movie,
+                            null,
+                            tint = LightPurple
+                        )
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Text(
+                            "MP4 · 1080 × 1920 · 30 FPS",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    if (exportJob != null) {
+
+                        LinearProgressIndicator(
+                            progress = { exportProgress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Purple,
+                            trackColor = Color(0xFF393342)
+                        )
+
+                        Spacer(Modifier.height(7.dp))
+
+                        Text(
+                            "${(exportProgress * 100).toInt()}% concluído",
+                            color = LightPurple,
+                            fontSize = 12.sp
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        OutlinedButton(
+                            onClick = {
+                                exportJob?.cancel()
+                                exportJob = null
+                                statusMessage = "Exportação cancelada."
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Cancel, null)
+                            Spacer(Modifier.width(7.dp))
+                            Text("CANCELAR EXPORTAÇÃO")
+                        }
+
+                    } else {
+
+                        Text(
+                            "O vídeo será criado apenas com o excerto selecionado e guardado na pasta Movies/KM Shorts.",
+                            color = Muted,
+                            fontSize = 11.sp
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        Button(
+                            onClick = {
+
+                                val web = previewWebView
+                                val audio = audioUri
+
+                                if (
+                                    audio == null ||
+                                    web == null ||
+                                    !webReady
+                                ) {
+                                    statusMessage =
+                                        "Importa uma música e aguarda pela pré-visualização."
+
+                                } else if (
+                                    excerptEndMs <= excerptStartMs
+                                ) {
+                                    statusMessage =
+                                        "Define um início e um fim válidos para o excerto."
+
+                                } else if (lyrics.isEmpty()) {
+                                    statusMessage =
+                                        "Procura primeiro as letras para criar o vídeo."
+
+                                } else {
+
+                                    player.pause()
+                                    player.seekTo(excerptStartMs)
+                                    exportProgress = 0f
+
+                                    exportJob = scope.launch {
+
+                                        try {
+
+                                            VideoExporter.export(
+                                                context = context,
+                                                webView = web,
+                                                audioUri = audio,
+                                                startMs = excerptStartMs,
+                                                endMs = excerptEndMs,
+                                                title = songTitle,
+                                                artist = artist,
+
+                                                onProgress = { value ->
+                                                    scope.launch(Dispatchers.Main) {
+                                                        exportProgress =
+                                                            value.coerceIn(0f, 1f)
+
+                                                        statusMessage =
+                                                            if (value < 0.75f) {
+                                                                "A gerar os fotogramas do vídeo…"
+                                                            } else {
+                                                                "A juntar a música e a finalizar o MP4…"
+                                                            }
+                                                    }
+                                                }
+                                            )
+
+                                            statusMessage =
+                                                "Vídeo guardado em Movies/KM Shorts."
+
+                                        } catch (
+                                            e: kotlinx.coroutines.CancellationException
+                                        ) {
+
+                                            statusMessage =
+                                                "Exportação cancelada."
+
+                                            throw e
+
+                                        } catch (e: Exception) {
+
+                                            statusMessage =
+                                                "Falha na exportação: " +
+                                                    (e.message
+                                                        ?: "erro desconhecido.")
+
+                                        } finally {
+                                            exportJob = null
+                                        }
+                                    }
+                                }
+                            },
+
+                            enabled = audioUri != null &&
+                                webReady &&
+                                excerptEndMs > excerptStartMs &&
+                                lyrics.isNotEmpty(),
+
+                            modifier = Modifier.fillMaxWidth(),
+
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Purple
+                            )
+                        ) {
+
+                            Icon(Icons.Default.FileDownload, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("CRIAR VÍDEO MP4")
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            SectionTitle("ESTADO")
+            Spacer(Modifier.height(7.dp))
+
+            StatusRow(
+                "Música",
+                if (audioUri != null) "Importada" else "Por importar",
+                audioUri != null
+            )
+
+            StatusRow(
+                "Capa",
+                if (coverData.isNotBlank()) "Carregada"
+                else "Por encontrar",
+                coverData.isNotBlank()
+            )
+
+            StatusRow(
+                "Letras",
+                if (lyrics.isNotEmpty()) {
+                    lyrics.size.toString() + " linhas" +
+                        if (lyricsSynced) " · sincronizadas"
+                        else " · sem sincronização"
+                } else {
+                    "Por obter"
+                },
+                lyrics.isNotEmpty()
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                statusMessage,
+                color = if (lyrics.isNotEmpty() && lyricsSynced) {
+                    SuccessGreen
+                } else {
+                    LightPurple
+                },
+                fontSize = 11.sp,
+                maxLines = 5,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Purple,
@@ -454,14 +1161,13 @@ private fun KMShortsApp() {
     ) {
 
         Surface(
-            Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             color = Background
         ) {
 
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
             ) {
 
@@ -500,588 +1206,53 @@ private fun KMShortsApp() {
                 }
 
                 Spacer(Modifier.height(20.dp))
-                SectionTitle("PRÉ-VISUALIZAÇÃO")
-                Spacer(Modifier.height(9.dp))
 
-                AndroidView(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(9f / 16f)
-                        .clip(RoundedCornerShape(18.dp)),
-
-                    factory = { viewContext ->
-
-                        WebView(viewContext).apply {
-
-                            settings.javaScriptEnabled = true
-                            settings.allowFileAccess = true
-
-                            setBackgroundColor(
-                                android.graphics.Color.BLACK
-                            )
-
-                            isVerticalScrollBarEnabled = false
-                            isHorizontalScrollBarEnabled = false
-
-                            webViewClient = object : WebViewClient() {
-
-                                override fun onPageFinished(
-                                    view: WebView?,
-                                    url: String?
-                                ) {
-                                    super.onPageFinished(view, url)
-                                    webReady = true
-                                }
-                            }
-
-                            previewWebView = this
-
-                            loadUrl(
-                                "file:///android_asset/shorts_preview.html"
-                            )
-                        }
-                    },
-
-                    update = {
-                        previewWebView = it
-                    }
-                )
-
-                Spacer(Modifier.height(18.dp))
-                SectionTitle("FICHEIROS")
-                Spacer(Modifier.height(9.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        .weight(1f)
                 ) {
 
-                    ImportButton(
-                        Modifier.weight(1f),
-                        Icons.Default.MusicNote,
-                        "MÚSICA"
-                    ) {
-                        audioPicker.launch(arrayOf("audio/*"))
-                    }
-
-                    ImportButton(
-                        Modifier.weight(1f),
-                        Icons.Default.Image,
-                        "CAPA MANUAL"
-                    ) {
-                        coverPicker.launch(arrayOf("image/*"))
-                    }
-                }
-
-                Spacer(Modifier.height(18.dp))
-                SectionTitle("PESQUISA AUTOMÁTICA GRATUITA")
-                Spacer(Modifier.height(6.dp))
-
-                Text(
-                    "Pesquisa de letras no LRCLIB e de capas no catálogo Apple. Sem chave API ou subscrição.",
-                    color = Muted,
-                    fontSize = 11.sp
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = songTitle,
-                    onValueChange = { songTitle = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Nome da música") },
-                    singleLine = true,
-                    colors = fieldColors()
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = artist,
-                    onValueChange = { artist = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Nome do artista") },
-                    singleLine = true,
-                    colors = fieldColors()
-                )
-
-                if (album.isNotBlank()) {
-                    Spacer(Modifier.height(5.dp))
-                    Text(
-                        "Álbum: $album",
-                        color = Muted,
-                        fontSize = 10.sp
-                    )
-                }
-
-                Spacer(Modifier.height(9.dp))
-
-                Button(
-                    onClick = { searchTrackData() },
-                    enabled = !busy &&
-                        exportJob == null &&
-                        songTitle.isNotBlank() &&
-                        artist.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Purple
-                    )
-                ) {
-
-                    if (busy) {
-
-                        CircularProgressIndicator(
-                            Modifier.size(17.dp),
-                            strokeWidth = 2.dp
-                        )
-
-                    } else {
-                        Icon(Icons.Default.Search, null)
-                    }
-
-                    Spacer(Modifier.width(7.dp))
-
-                    Text(
-                        if (busy) "A PESQUISAR…"
-                        else "PROCURAR LETRAS E CAPA"
-                    )
-                }
-
-                Spacer(Modifier.height(18.dp))
-                SectionTitle("SELEÇÃO EXATA DO EXCERTO")
-                Spacer(Modifier.height(8.dp))
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Panel
-                    )
-                ) {
-
-                    Column(Modifier.padding(15.dp)) {
-
-                        Text(
-                            "Duração total: " + formatTime(durationMs),
-                            color = Muted,
-                            fontSize = 12.sp
-                        )
-
-                        Spacer(Modifier.height(12.dp))
+                    if (maxWidth >= 760.dp) {
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
 
-                            OutlinedTextField(
-                                value = startText,
-                                onValueChange = { value ->
-
-                                    startText = value
-                                    val parsed = parseTime(value)
-
-                                    if (
-                                        parsed != null &&
-                                        parsed >= 0L &&
-                                        parsed < excerptEndMs
-                                    ) {
-                                        excerptStartMs = parsed
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                label = { Text("Início") },
-                                singleLine = true,
-                                colors = fieldColors()
-                            )
-
-                            OutlinedTextField(
-                                value = endText,
-                                onValueChange = { value ->
-
-                                    endText = value
-                                    val parsed = parseTime(value)
-
-                                    if (
-                                        parsed != null &&
-                                        parsed > excerptStartMs &&
-                                        (durationMs == 0L ||
-                                            parsed <= durationMs)
-                                    ) {
-                                        excerptEndMs = parsed
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                label = { Text("Fim") },
-                                singleLine = true,
-                                colors = fieldColors()
-                            )
-                        }
-
-                        Spacer(Modifier.height(7.dp))
-
-                        Text(
-                            "Formato: minutos:segundos.milissegundos",
-                            color = Muted,
-                            fontSize = 10.sp
-                        )
-
-                        Spacer(Modifier.height(12.dp))
-
-                        if (durationMs > 0L) {
-
-                            Slider(
-                                value = currentPositionMs
-                                    .coerceIn(0L, durationMs)
-                                    .toFloat(),
-
-                                onValueChange = {
-                                    player.seekTo(it.toLong())
-                                },
-
-                                valueRange = 0f..durationMs.toFloat(),
-
-                                colors = SliderDefaults.colors(
-                                    thumbColor = LightPurple,
-                                    activeTrackColor = Purple,
-                                    inactiveTrackColor = Color(0xFF393342)
-                                )
-                            )
-
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement =
-                                    Arrangement.SpaceBetween
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.42f)
+                                    .verticalScroll(rememberScrollState())
                             ) {
-
-                                Text(
-                                    formatTime(currentPositionMs),
-                                    color = Color.White,
-                                    fontSize = 12.sp
-                                )
-
-                                Text(
-                                    formatTime(durationMs),
-                                    color = Muted,
-                                    fontSize = 12.sp
-                                )
+                                PreviewPanel()
+                                Spacer(Modifier.height(24.dp))
                             }
 
-                            Spacer(Modifier.height(10.dp))
-
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.58f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
                             ) {
-
-                                IconButton(
-                                    onClick = {
-                                        player.seekTo(excerptStartMs)
-                                    }
-                                ) {
-                                    Icon(
-                                        Icons.Default.SkipPrevious,
-                                        "Ir para o início",
-                                        tint = Color.White
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = {
-
-                                        if (player.isPlaying) {
-                                            player.pause()
-                                        } else {
-
-                                            if (
-                                                player.currentPosition <
-                                                excerptStartMs ||
-                                                player.currentPosition >=
-                                                excerptEndMs
-                                            ) {
-                                                player.seekTo(excerptStartMs)
-                                            }
-
-                                            player.play()
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        if (isPlaying) {
-                                            Icons.Default.Pause
-                                        } else {
-                                            Icons.Default.PlayArrow
-                                        },
-                                        "Reproduzir ou pausar",
-                                        tint = LightPurple,
-                                        modifier = Modifier.size(34.dp)
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        player.pause()
-                                        player.seekTo(excerptStartMs)
-                                    }
-                                ) {
-                                    Icon(
-                                        Icons.Default.Stop,
-                                        "Parar",
-                                        tint = Color.White
-                                    )
-                                }
-                            }
-
-                        } else {
-
-                            Text(
-                                "Importa uma música para obter a duração.",
-                                color = Muted,
-                                fontSize = 12.sp
-                            )
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-
-                        Text(
-                            "Duração do excerto: " +
-                                formatTime(
-                                    (excerptEndMs - excerptStartMs)
-                                        .coerceAtLeast(0L)
-                                ),
-                            color = LightPurple,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(18.dp))
-                SectionTitle("EXPORTAÇÃO")
-                Spacer(Modifier.height(8.dp))
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Panel
-                    )
-                ) {
-
-                    Column(Modifier.padding(15.dp)) {
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-
-                            Icon(
-                                Icons.Default.Movie,
-                                null,
-                                tint = LightPurple
-                            )
-
-                            Spacer(Modifier.width(8.dp))
-
-                            Text(
-                                "MP4 · 1080 × 1920 · 30 FPS",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
-                        }
-
-                        Spacer(Modifier.height(10.dp))
-
-                        if (exportJob != null) {
-
-                            LinearProgressIndicator(
-                                progress = { exportProgress },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = Purple,
-                                trackColor = Color(0xFF393342)
-                            )
-
-                            Spacer(Modifier.height(7.dp))
-
-                            Text(
-                                "${(exportProgress * 100).toInt()}% concluído",
-                                color = LightPurple,
-                                fontSize = 12.sp
-                            )
-
-                            Spacer(Modifier.height(10.dp))
-
-                            OutlinedButton(
-                                onClick = {
-                                    exportJob?.cancel()
-                                    exportJob = null
-                                    statusMessage = "Exportação cancelada."
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Cancel, null)
-                                Spacer(Modifier.width(7.dp))
-                                Text("CANCELAR EXPORTAÇÃO")
-                            }
-
-                        } else {
-
-                            Text(
-                                "O vídeo será criado apenas com o excerto selecionado e guardado na pasta Movies/KM Shorts.",
-                                color = Muted,
-                                fontSize = 11.sp
-                            )
-
-                            Spacer(Modifier.height(12.dp))
-
-                            Button(
-                                onClick = {
-
-                                    val web = previewWebView
-                                    val audio = audioUri
-
-                                    if (
-                                        audio == null ||
-                                        web == null ||
-                                        !webReady
-                                    ) {
-                                        statusMessage =
-                                            "Importa uma música e aguarda pela pré-visualização."
-
-                                    } else if (
-                                        excerptEndMs <= excerptStartMs
-                                    ) {
-                                        statusMessage =
-                                            "Define um início e um fim válidos para o excerto."
-
-                                    } else if (lyrics.isEmpty()) {
-                                        statusMessage =
-                                            "Procura primeiro as letras para criar o vídeo."
-
-                                    } else {
-
-                                        player.pause()
-                                        player.seekTo(excerptStartMs)
-                                        exportProgress = 0f
-
-                                        exportJob = scope.launch {
-
-                                            try {
-
-                                                VideoExporter.export(
-                                                    context = context,
-                                                    webView = web,
-                                                    audioUri = audio,
-                                                    startMs = excerptStartMs,
-                                                    endMs = excerptEndMs,
-                                                    title = songTitle,
-                                                    artist = artist,
-
-                                                    onProgress = { value ->
-                                                        scope.launch(
-                                                            Dispatchers.Main
-                                                        ) {
-                                                            exportProgress =
-                                                                value.coerceIn(
-                                                                    0f,
-                                                                    1f
-                                                                )
-
-                                                            statusMessage =
-                                                                if (value < 0.75f) {
-                                                                    "A gerar os fotogramas do vídeo…"
-                                                                } else {
-                                                                    "A juntar a música e a finalizar o MP4…"
-                                                                }
-                                                        }
-                                                    }
-                                                )
-
-                                                statusMessage =
-                                                    "Vídeo guardado em Movies/KM Shorts."
-
-                                            } catch (
-                                                e: kotlinx.coroutines.CancellationException
-                                            ) {
-
-                                                statusMessage =
-                                                    "Exportação cancelada."
-
-                                                throw e
-
-                                            } catch (e: Exception) {
-
-                                                statusMessage =
-                                                    "Falha na exportação: " +
-                                                        (e.message
-                                                            ?: "erro desconhecido.")
-
-                                            } finally {
-                                                exportJob = null
-                                            }
-                                        }
-                                    }
-                                },
-
-                                enabled = audioUri != null &&
-                                    webReady &&
-                                    excerptEndMs > excerptStartMs &&
-                                    lyrics.isNotEmpty(),
-
-                                modifier = Modifier.fillMaxWidth(),
-
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Purple
-                                )
-                            ) {
-
-                                Icon(Icons.Default.FileDownload, null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("CRIAR VÍDEO MP4")
+                                ControlsPanel()
                             }
                         }
-                    }
-                }
 
-                Spacer(Modifier.height(18.dp))
-                SectionTitle("ESTADO")
-                Spacer(Modifier.height(7.dp))
-
-                StatusRow(
-                    "Música",
-                    if (audioUri != null) "Importada" else "Por importar",
-                    audioUri != null
-                )
-
-                StatusRow(
-                    "Capa",
-                    if (coverData.isNotBlank()) "Carregada"
-                    else "Por encontrar",
-                    coverData.isNotBlank()
-                )
-
-                StatusRow(
-                    "Letras",
-                    if (lyrics.isNotEmpty()) {
-                        lyrics.size.toString() + " linhas" +
-                            if (lyricsSynced) " · sincronizadas"
-                            else " · sem sincronização"
                     } else {
-                        "Por obter"
-                    },
-                    lyrics.isNotEmpty()
-                )
 
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    statusMessage,
-                    color = LightPurple,
-                    fontSize = 11.sp,
-                    maxLines = 5,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(Modifier.height(24.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            PreviewPanel()
+                            Spacer(Modifier.height(18.dp))
+                            ControlsPanel()
+                        }
+                    }
+                }
             }
         }
     }
