@@ -11,8 +11,9 @@ class VideoExporter {
   static const MethodChannel _channel =
       MethodChannel('km_shorts/render');
 
-  // 24 FPS: menos fotogramas para gerar e exportar.
-  static const int fps = 24;
+  // 20 FPS: reduz o número de imagens sem comprometer
+  // significativamente a fluidez das letras e animações.
+  static const int fps = 20;
 
   static String _quote(String value) {
     return "'${value.replaceAll("'", "'\\''")}'";
@@ -58,7 +59,8 @@ class VideoExporter {
 
     await framesDirectory.create(recursive: true);
 
-    // Enviar apenas os dados do excerto selecionado.
+    // Enviar apenas as letras que pertencem ao excerto.
+    // Os tempos já são relativos ao início do excerto.
     final selectedLyrics =
         (videoData['lyrics'] as List? ?? [])
             .where((item) {
@@ -67,6 +69,7 @@ class VideoExporter {
             })
             .toList();
 
+    // A pré-visualização recebe apenas a duração selecionada.
     final dataJson = jsonEncode({
       ...videoData,
       'segmentDuration': duration,
@@ -74,7 +77,7 @@ class VideoExporter {
     });
 
     try {
-      // Renderizar apenas a duração selecionada.
+      // Gerar imagens apenas durante a duração do excerto.
       final framesPath =
           await _channel.invokeMethod<String>(
         'renderFrames',
@@ -94,33 +97,41 @@ class VideoExporter {
 
       final inputPattern = '$framesPath/frame_%06d.jpg';
 
-      // O início e a duração são aplicados à entrada
-      // de áudio, não à música completa.
+      // O FFmpeg procura diretamente o início do excerto.
+      // A música completa não é convertida para vídeo.
       final command = [
         '-y',
 
+        // Sequência de imagens da animação.
         '-framerate $fps',
         '-start_number 0',
         '-i ${_quote(inputPattern)}',
 
+        // Ler apenas o intervalo de áudio selecionado.
         '-ss ${segmentStart.toStringAsFixed(3)}',
         '-t ${duration.toStringAsFixed(3)}',
         '-i ${_quote(audioPath)}',
 
+        // Associar vídeo e áudio.
         '-map 0:v:0',
         '-map 1:a:0',
 
+        // Vídeo vertical Full HD.
         '-c:v libx264',
         '-preset ultrafast',
-        '-crf 20',
+        '-crf 21',
         '-pix_fmt yuv420p',
         '-r $fps',
 
+        // Áudio.
         '-c:a aac',
-        '-b:a 192k',
+        '-b:a 160k',
 
+        // Garantir que o resultado termina no fim do excerto.
         '-t ${duration.toStringAsFixed(3)}',
         '-shortest',
+
+        // Preparar o MP4 para reprodução e partilha.
         '-movflags +faststart',
 
         _quote(outputFile.path),
@@ -144,6 +155,7 @@ class VideoExporter {
 
       return outputFile;
     } finally {
+      // Libertar as imagens temporárias depois da exportação.
       if (await framesDirectory.exists()) {
         await framesDirectory.delete(recursive: true);
       }
