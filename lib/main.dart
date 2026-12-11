@@ -84,10 +84,6 @@ class _EditorScreenState extends State<EditorScreen> {
   final artistController = TextEditingController();
   final lyricsController = TextEditingController();
 
-  // Campos editáveis do início e fim do excerto.
-  final startTimeController = TextEditingController(text: '00:00.000');
-  final endTimeController = TextEditingController(text: '00:00.000');
-
   late final WebViewController webController;
 
   StreamSubscription<Duration>? positionSubscription;
@@ -175,102 +171,6 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  // FORMATAÇÃO DE TEMPOS COM MILISSEGUNDOS
-
-  String formatSeconds(double seconds) {
-    final totalMilliseconds = (seconds * 1000).round().clamp(
-      0,
-      86400000,
-    );
-
-    final minutes = totalMilliseconds ~/ 60000;
-    final remainingAfterMinutes = totalMilliseconds % 60000;
-    final wholeSeconds = remainingAfterMinutes ~/ 1000;
-    final milliseconds = remainingAfterMinutes % 1000;
-
-    return '${minutes.toString().padLeft(2, '0')}:'
-        '${wholeSeconds.toString().padLeft(2, '0')}.'
-        '${milliseconds.toString().padLeft(3, '0')}';
-  }
-
-  double? _parseTime(String value) {
-    final input = value.trim();
-
-    final match = RegExp(
-      r'^(\d{1,3}):([0-5]\d)(?:\.(\d{1,3}))?$',
-    ).firstMatch(input);
-
-    if (match == null) return null;
-
-    final minutes = int.tryParse(match.group(1)!);
-    final seconds = int.tryParse(match.group(2)!);
-
-    final fraction = (match.group(3) ?? '0')
-        .padRight(3, '0')
-        .substring(0, 3);
-
-    final milliseconds = int.tryParse(fraction);
-
-    if (minutes == null ||
-        seconds == null ||
-        milliseconds == null) {
-      return null;
-    }
-
-    return minutes * 60 + seconds + milliseconds / 1000;
-  }
-
-  void _updateTimeFields() {
-    startTimeController.text = formatSeconds(segmentStart);
-    endTimeController.text = formatSeconds(segmentEnd);
-  }
-
-  Future<void> _applySegmentFields() async {
-    if (audioPath == null) {
-      showMessage('Importa primeiro uma música.');
-      return;
-    }
-
-    final newStart = _parseTime(startTimeController.text);
-    final newEnd = _parseTime(endTimeController.text);
-
-    if (newStart == null || newEnd == null) {
-      showMessage('Usa o formato 00:00.000 para indicar os tempos.');
-      _updateTimeFields();
-      return;
-    }
-
-    final duration = player.duration?.inMilliseconds.toDouble() ?? 0;
-    final maxDuration = duration / 1000;
-
-    if (newStart < 0 ||
-        newEnd > maxDuration ||
-        newStart >= newEnd ||
-        newEnd - newStart < 0.1) {
-      showMessage(
-        'O intervalo indicado não é válido. Confirma o início e o fim.',
-      );
-      _updateTimeFields();
-      return;
-    }
-
-    await player.pause();
-
-    setState(() {
-      segmentStart = newStart;
-      segmentEnd = newEnd;
-      currentPosition = newStart;
-    });
-
-    await player.seek(
-      Duration(milliseconds: (segmentStart * 1000).round()),
-    );
-
-    _updateTimeFields();
-    _syncPreview();
-    _syncPlayback();
-  }
-
   // IMPORTAR MÚSICA
 
   Future<void> pickAudio() async {
@@ -331,19 +231,16 @@ class _EditorScreenState extends State<EditorScreen> {
 
       await player.setFilePath(path);
 
-      final duration =
-          player.duration?.inMilliseconds.toDouble() ?? 1000;
+      final duration = player.duration?.inSeconds.toDouble() ?? 1;
 
       if (!mounted) return;
 
       setState(() {
         segmentStart = 0;
-        segmentEnd = duration > 0 ? duration / 1000 : 1;
+        segmentEnd = duration > 0 ? duration : 1;
         currentPosition = 0;
         isLoading = false;
       });
-
-      _updateTimeFields();
 
       await player.pause();
       await player.seek(Duration.zero);
@@ -742,8 +639,6 @@ class _EditorScreenState extends State<EditorScreen> {
     setState(() {
       segmentStart = values.start;
       segmentEnd = values.end;
-      startTimeController.text = formatSeconds(segmentStart);
-      endTimeController.text = formatSeconds(segmentEnd);
     });
 
     _syncPreview();
@@ -810,8 +705,6 @@ class _EditorScreenState extends State<EditorScreen> {
         audioPath: audioPath!,
         segmentStart: segmentStart,
         segmentEnd: segmentEnd,
-        title: titleController.text.trim(),
-        artist: artistController.text.trim(),
       );
 
       if (!mounted) return;
@@ -871,6 +764,15 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  String formatSeconds(double seconds) {
+    final value = seconds.floor();
+    final minutes = value ~/ 60;
+    final remaining = value % 60;
+
+    return '${minutes.toString().padLeft(2, '0')}:'
+        '${remaining.toString().padLeft(2, '0')}';
+  }
+
   Future<void> clearProject() async {
     if (isExporting) {
       showMessage('Aguarda que a exportação termine.');
@@ -897,9 +799,6 @@ class _EditorScreenState extends State<EditorScreen> {
       artistController.clear();
       lyricsController.clear();
 
-      startTimeController.text = '00:00.000';
-      endTimeController.text = '00:00.000';
-
       lyricsStatus = 'Ainda não foi pesquisada nenhuma letra.';
     });
 
@@ -920,8 +819,6 @@ class _EditorScreenState extends State<EditorScreen> {
     titleController.dispose();
     artistController.dispose();
     lyricsController.dispose();
-    startTimeController.dispose();
-    endTimeController.dispose();
 
     super.dispose();
   }
@@ -1242,17 +1139,10 @@ class _EditorScreenState extends State<EditorScreen> {
             'Pesquisa, importa ou edita as letras.',
           ),
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(11),
             decoration: BoxDecoration(
-              color: hasSyncedLyrics
-                  ? Colors.green.withOpacity(0.12)
-                  : Colors.white.withOpacity(0.035),
+              color: Colors.white.withOpacity(0.035),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: hasSyncedLyrics
-                    ? Colors.greenAccent.withOpacity(0.35)
-                    : Colors.white10,
-              ),
             ),
             child: Row(
               children: [
@@ -1267,19 +1157,15 @@ class _EditorScreenState extends State<EditorScreen> {
                       : hasSyncedLyrics
                           ? Colors.greenAccent
                           : Colors.orangeAccent,
-                  size: 20,
+                  size: 18,
                 ),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text(
                     lyricsStatus,
-                    style: TextStyle(
-                      color: hasSyncedLyrics
-                          ? Colors.greenAccent
-                          : Colors.white70,
-                      fontSize: 12,
-                      fontWeight:
-                          hasSyncedLyrics ? FontWeight.w800 : FontWeight.normal,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
                     ),
                   ),
                 ),
@@ -1343,14 +1229,12 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Widget _buildSegmentPanel(double maxDuration) {
-    final safeMax = maxDuration > 0.1 ? maxDuration : 1.0;
-
     final safeStart = segmentStart
-        .clamp(0.0, safeMax - 0.01)
+        .clamp(0.0, maxDuration - 0.01)
         .toDouble();
 
     final safeEnd = segmentEnd
-        .clamp(safeStart + 0.01, safeMax)
+        .clamp(safeStart + 0.01, maxDuration)
         .toDouble();
 
     return _panel(
@@ -1360,76 +1244,38 @@ class _EditorScreenState extends State<EditorScreen> {
           _sectionTitle(
             '04',
             'Escolher excerto',
-            'Define exatamente onde o vídeo começa e termina.',
+            'Define a parte da música que queres transformar em vídeo.',
           ),
           Row(
             children: [
               Expanded(
-                child: _timeInput(
-                  label: 'INÍCIO',
-                  controller: startTimeController,
-                  onSubmitted: (_) => _applySegmentFields(),
-                ),
+                child: _timeBox('INÍCIO', formatSeconds(segmentStart)),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: _timeInput(
-                  label: 'FIM',
-                  controller: endTimeController,
-                  onSubmitted: (_) => _applySegmentFields(),
-                ),
+                child: _timeBox('FIM', formatSeconds(segmentEnd)),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 43,
-            child: FilledButton.icon(
-              onPressed: audioPath == null || isExporting
-                  ? null
-                  : _applySegmentFields,
-              icon: const Icon(Icons.check_rounded, size: 18),
-              label: const Text(
-                'APLICAR TEMPOS',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 11,
-                ),
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: accent.withOpacity(0.2),
-                foregroundColor: accent,
-                disabledBackgroundColor: Colors.white10,
-                disabledForegroundColor: Colors.white30,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 15),
-          if (audioPath != null && safeMax > 0.1)
+          const SizedBox(height: 12),
+          if (audioPath != null && maxDuration > 0.1)
             RangeSlider(
               values: RangeValues(safeStart, safeEnd),
               min: 0,
-              max: safeMax,
+              max: maxDuration,
               activeColor: accent,
               inactiveColor: Colors.white12,
-              labels: RangeLabels(
-                formatSeconds(safeStart),
-                formatSeconds(safeEnd),
-              ),
               onChanged: isExporting
                   ? null
                   : (values) {
-                      if (values.end - values.start < 0.1) return;
+                      if (values.end - values.start < 1) return;
                       _changeSegment(values);
                     },
               onChangeEnd: (_) {
                 _finishSegmentAdjustment();
               },
             ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           Text(
             'Duração selecionada: ${formatSeconds(segmentEnd - segmentStart)}',
             textAlign: TextAlign.center,
@@ -1438,63 +1284,45 @@ class _EditorScreenState extends State<EditorScreen> {
               fontSize: 11,
             ),
           ),
-          const SizedBox(height: 5),
-          const Text(
-            'Podes arrastar os dois marcadores ou escrever os tempos exatos.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: muted,
-              fontSize: 10,
-            ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _timeInput({
-    required String label,
-    required TextEditingController controller,
-    required ValueChanged<String> onSubmitted,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: muted,
-            fontSize: 9,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 1,
-          ),
-        ),
-        const SizedBox(height: 7),
-        TextField(
-          controller: controller,
-          enabled: audioPath != null && !isExporting,
-          keyboardType: TextInputType.datetime,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
-          decoration: const InputDecoration(
-            hintText: '00:00.000',
-            prefixIcon: Icon(
-              Icons.schedule_rounded,
-              size: 17,
-            ),
-            contentPadding: EdgeInsets.symmetric(
-              horizontal: 8,
-              vertical: 13,
+  Widget _timeBox(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        vertical: 12,
+        horizontal: 14,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.04),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: muted,
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1,
             ),
           ),
-          onSubmitted: onSubmitted,
-          onEditingComplete: () => onSubmitted(controller.text),
-        ),
-      ],
+          const SizedBox(height: 5),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1682,12 +1510,8 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final duration =
-        player.duration?.inMilliseconds.toDouble() ?? 1000;
-
-    final maxDuration = duration > 100
-        ? duration / 1000
-        : 1.0;
+    final duration = player.duration?.inSeconds.toDouble() ?? 1;
+    final maxDuration = duration > 0.1 ? duration : 1.0;
 
     final canExport = audioPath != null &&
         imageData != null &&
@@ -1783,24 +1607,20 @@ class _EditorScreenState extends State<EditorScreen> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            // Em ecrãs largos, a preview fica à esquerda e os
-            // controlos ficam numa coluna independente à direita.
-            final wideLayout = constraints.maxWidth >= 850;
+            final landscape =
+                constraints.maxWidth > constraints.maxHeight;
 
-            if (wideLayout) {
+            if (landscape) {
               return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     flex: 5,
                     child: Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: 420,
-                          maxHeight: 820,
-                        ),
+                        constraints: const BoxConstraints(maxWidth: 360),
                         child: Padding(
-                          padding: const EdgeInsets.all(18),
+                          padding: const EdgeInsets.all(14),
                           child: _buildPreview(),
                         ),
                       ),
@@ -1813,7 +1633,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   Expanded(
                     flex: 6,
                     child: ListView(
-                      padding: const EdgeInsets.all(18),
+                      padding: const EdgeInsets.all(16),
                       children: [
                         _buildHeading(),
                         const SizedBox(height: 17),
@@ -1825,8 +1645,6 @@ class _EditorScreenState extends State<EditorScreen> {
               );
             }
 
-            // Em ecrãs estreitos, mantém a interface vertical
-            // para os comandos não ficarem demasiado apertados.
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
               children: [
