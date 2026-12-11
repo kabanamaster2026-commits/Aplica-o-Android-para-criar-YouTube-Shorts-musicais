@@ -1,492 +1,869 @@
 
 package com.kabanamaster.km_shorts.km_shorts
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.util.Base64
-import android.view.ViewGroup
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
-import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
-import java.io.File
-import java.io.FileOutputStream
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.ceil
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import java.util.Locale
 
-class MainActivity : FlutterActivity() {
+private val Background = Color(0xFF07060B)
+private val Panel = Color(0xFF15121D)
+private val Purple = Color(0xFF9860E8)
+private val LightPurple = Color(0xFFC9A3FF)
+private val Muted = Color(0xFF96909F)
 
-    private val channelName = "km_shorts/render"
-    private val mainHandler = Handler(Looper.getMainLooper())
+private data class LyricLine(
+    val timeMs: Long,
+    val text: String
+)
 
-    private var renderWebView: WebView? = null
-    private var renderResult: MethodChannel.Result? = null
-    private var renderExecutor = Executors.newSingleThreadExecutor()
+class MainActivity : ComponentActivity() {
 
-    private var frameDirectory: File? = null
-    private var totalFrames = 0
-    private var currentFrame = 0
-    private var renderFps = 20
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
 
-    private val isCancelled = AtomicBoolean(false)
-
-    /*
-     * A captura é feita diretamente em 1080x1920.
-     * Não ampliamos uma imagem pequena posteriormente.
-     */
-    private val renderWidth = 1080
-    private val renderHeight = 1920
-
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            channelName
-        ).setMethodCallHandler { call, result ->
-
-            when (call.method) {
-                "renderFrames" -> {
-                    if (renderResult != null) {
-                        result.error(
-                            "RENDER_BUSY",
-                            "Já existe uma renderização em curso.",
-                            null
-                        )
-                        return@setMethodCallHandler
-                    }
-
-                    val dataJson = call.argument<String>("dataJson")
-                    val duration = call.argument<Double>("duration")
-                    val fps = call.argument<Int>("fps") ?: 20
-                    val outputPath = call.argument<String>("outputDir")
-
-                    if (
-                        dataJson.isNullOrBlank() ||
-                        duration == null ||
-                        duration <= 0 ||
-                        outputPath.isNullOrBlank()
-                    ) {
-                        result.error(
-                            "INVALID_ARGUMENTS",
-                            "Dados de renderização inválidos.",
-                            null
-                        )
-                        return@setMethodCallHandler
-                    }
-
-                    if (fps !in 1..30) {
-                        result.error(
-                            "INVALID_FPS",
-                            "A frequência deve estar entre 1 e 30 FPS.",
-                            null
-                        )
-                        return@setMethodCallHandler
-                    }
-
-                    startFrameRendering(
-                        dataJson,
-                        duration,
-                        fps,
-                        outputPath,
-                        result
-                    )
-                }
-
-                "cancelRendering" -> {
-                    cancelFrameRendering()
-                    result.success(true)
-                }
-
-                else -> result.notImplemented()
-            }
+        setContent {
+            KMShortsApp()
         }
     }
+}
 
-    private fun startFrameRendering(
-        dataJson: String,
-        duration: Double,
-        fps: Int,
-        outputPath: String,
-        result: MethodChannel.Result
-    ) {
-        renderResult = result
-        renderFps = fps
-        isCancelled.set(false)
+@Composable
+private fun KMShortsApp() {
 
-        totalFrames = ceil(duration * fps)
-            .toInt()
-            .coerceAtLeast(1)
+    val context = androidx.compose.ui.platform.LocalContext.current
 
-        currentFrame = 0
+    val player = remember {
+        ExoPlayer.Builder(context).build()
+    }
 
-        try {
-            frameDirectory = File(outputPath)
+    var audioUri by remember { mutableStateOf<Uri?>(null) }
+    var coverUri by remember { mutableStateOf<Uri?>(null) }
 
-            if (frameDirectory?.exists() == true) {
-                frameDirectory?.deleteRecursively()
-            }
+    var songTitle by remember { mutableStateOf("Título da música") }
+    var artist by remember { mutableStateOf("Nome do artista") }
 
-            if (frameDirectory?.mkdirs() != true) {
-                finishWithError(
-                    "DIRECTORY_ERROR",
-                    "Não foi possível criar a pasta das imagens."
+    var lyrics by remember { mutableStateOf(emptyList<LyricLine>()) }
+
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var currentPositionMs by remember { mutableLongStateOf(0L) }
+
+    var excerptStartMs by remember { mutableLongStateOf(0L) }
+    var excerptEndMs by remember { mutableLongStateOf(0L) }
+
+    var isPlaying by remember { mutableStateOf(false) }
+
+    var statusMessage by remember {
+        mutableStateOf("Importa uma música para começar.")
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-                return
+            } catch (_: Exception) {
             }
 
-            createRenderWebView(dataJson)
+            audioUri = uri
 
-        } catch (e: Exception) {
-            finishWithError(
-                "RENDER_START_ERROR",
-                e.message ?: "Não foi possível iniciar a renderização."
-            )
+            songTitle = getDisplayName(context, uri)
+                .substringBeforeLast(".", getDisplayName(context, uri))
+
+            player.stop()
+            player.clearMediaItems()
+            player.setMediaItem(MediaItem.fromUri(uri))
+            player.prepare()
+
+            currentPositionMs = 0L
+            excerptStartMs = 0L
+            excerptEndMs = 0L
+
+            statusMessage = "Música carregada."
         }
     }
 
-    private fun createRenderWebView(dataJson: String) {
-        try {
-            val root = findViewById<ViewGroup>(android.R.id.content)
-            val webView = WebView(this)
-
-            renderWebView = webView
-
-            webView.setBackgroundColor(Color.rgb(5, 5, 9))
-            webView.settings.javaScriptEnabled = true
-            webView.settings.domStorageEnabled = true
-            webView.settings.loadsImagesAutomatically = true
-            webView.settings.allowFileAccess = true
-
-            /*
-             * Não forçamos a camada de software.
-             * Mantemos a configuração normal da WebView.
-             */
-            webView.layoutParams = FrameLayout.LayoutParams(
-                renderWidth,
-                renderHeight
-            )
-
-            webView.translationX = -3000f
-            webView.translationY = 0f
-
-            root.addView(webView)
-
-            webView.measure(
-                View.MeasureSpec.makeMeasureSpec(
-                    renderWidth,
-                    View.MeasureSpec.EXACTLY
-                ),
-                View.MeasureSpec.makeMeasureSpec(
-                    renderHeight,
-                    View.MeasureSpec.EXACTLY
+    val coverPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            )
+            } catch (_: Exception) {
+            }
 
-            webView.layout(
-                0,
-                0,
-                renderWidth,
-                renderHeight
-            )
+            coverUri = uri
+            statusMessage = "Capa carregada."
+        }
+    }
 
-            webView.webViewClient = object : WebViewClient() {
+    val lyricsPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver
+                    .openInputStream(uri)
+                    ?.bufferedReader()
+                    ?.use { it.readText() }
+                    .orEmpty()
 
-                override fun onPageFinished(
-                    view: WebView?,
-                    url: String?
-                ) {
-                    super.onPageFinished(view, url)
+                lyrics = parseLrc(text)
 
-                    if (
-                        isCancelled.get() ||
-                        renderWebView !== webView
-                    ) return
+                statusMessage = if (lyrics.isNotEmpty()) {
+                    "${lyrics.size} linhas de letras carregadas."
+                } else {
+                    "Não foram encontradas letras LRC válidas."
+                }
+            } catch (e: Exception) {
+                statusMessage = "Erro ao abrir o ficheiro de letras."
+            }
+        }
+    }
 
-                    val encoded = Base64.encodeToString(
-                        dataJson.toByteArray(Charsets.UTF_8),
-                        Base64.NO_WRAP
-                    )
+    DisposableEffect(player) {
+        onDispose {
+            player.release()
+        }
+    }
 
-                    val javascript =
-                        "window.kmSetData(JSON.parse(" +
-                        "decodeURIComponent(escape(atob('$encoded')))" +
-                        ")); true;"
+    LaunchedEffect(player) {
+        while (true) {
+            val actualDuration = player.duration
 
-                    webView.evaluateJavascript(javascript) {
-                        if (!isCancelled.get()) {
-                            waitForDataReady(webView, 150)
-                        }
-                    }
+            if (actualDuration > 0L) {
+                durationMs = actualDuration
+
+                if (excerptEndMs == 0L) {
+                    excerptEndMs = actualDuration
                 }
             }
 
-            webView.loadUrl(
-                "file:///android_asset/flutter_assets/assets/shorts_preview.html"
-            )
+            currentPositionMs = player.currentPosition.coerceAtLeast(0L)
+            isPlaying = player.isPlaying
 
-        } catch (e: Exception) {
-            finishWithError(
-                "WEBVIEW_ERROR",
-                e.message ?: "Não foi possível preparar a pré-visualização."
-            )
+            delay(100L)
         }
     }
 
-    private fun waitForDataReady(
-        webView: WebView,
-        attemptsLeft: Int
-    ) {
-        if (
-            isCancelled.get() ||
-            renderWebView !== webView
-        ) return
-
-        webView.evaluateJavascript(
-            "window.kmDataReady === true;"
-        ) { value ->
-
+    LaunchedEffect(player, excerptEndMs) {
+        while (true) {
             if (
-                isCancelled.get() ||
-                renderWebView !== webView
-            ) return@evaluateJavascript
-
-            if (value == "true") {
-                currentFrame = 0
-                captureNextFrame()
-                return@evaluateJavascript
+                player.isPlaying &&
+                excerptEndMs > 0L &&
+                player.currentPosition >= excerptEndMs
+            ) {
+                player.pause()
+                player.seekTo(excerptStartMs)
             }
 
-            if (attemptsLeft <= 0) {
-                finishWithError(
-                    "PREVIEW_TIMEOUT",
-                    "A pré-visualização não ficou pronta dentro de 15 segundos."
-                )
-                return@evaluateJavascript
-            }
-
-            mainHandler.postDelayed({
-                waitForDataReady(webView, attemptsLeft - 1)
-            }, 100)
+            delay(40L)
         }
     }
 
-    private fun captureNextFrame() {
-        val webView = renderWebView ?: return
-
-        if (isCancelled.get()) return
-
-        if (currentFrame >= totalFrames) {
-            finishRendering()
-            return
+    val currentLyricIndex = remember(currentPositionMs, lyrics) {
+        lyrics.indexOfLast {
+            it.timeMs <= currentPositionMs
         }
+    }
 
-        val seconds = currentFrame.toDouble() / renderFps
+    val discRotation by animateFloatAsState(
+        targetValue = if (isPlaying) 360f else 0f,
+        label = "discRotation"
+    )
 
-        webView.evaluateJavascript(
-            "window.kmRenderFrame($seconds);"
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Purple,
+            secondary = LightPurple,
+            background = Background,
+            surface = Panel
+        )
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = Background
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 18.dp)
+            ) {
 
-            if (
-                isCancelled.get() ||
-                renderWebView !== webView
-            ) return@evaluateJavascript
+                Spacer(Modifier.height(18.dp))
 
-            webView.postOnAnimation {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "KM SHORTS",
+                            color = Color.White,
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 2.sp
+                        )
 
-                if (
-                    isCancelled.get() ||
-                    renderWebView !== webView
-                ) return@postOnAnimation
-
-                captureCurrentFrame(webView)
-            }
-        }
-    }
-
-    private fun captureCurrentFrame(webView: WebView) {
-        if (
-            isCancelled.get() ||
-            renderWebView !== webView
-        ) return
-
-        var bitmap: Bitmap? = null
-
-        try {
-            /*
-             * Captura direta em 1080x1920.
-             * Sem scale(3) e sem ampliação posterior.
-             */
-            bitmap = Bitmap.createBitmap(
-                renderWidth,
-                renderHeight,
-                Bitmap.Config.ARGB_8888
-            )
-
-            val canvas = Canvas(bitmap)
-            canvas.drawColor(Color.rgb(5, 5, 9))
-
-            webView.draw(canvas)
-
-            val frameNumber =
-                currentFrame.toString().padStart(6, '0')
-
-            val outputFile = File(
-                frameDirectory,
-                "frame_$frameNumber.jpg"
-            )
-
-            val frameIndex = currentFrame
-            val frameBitmap = bitmap
-
-            renderExecutor.execute {
-                try {
-                    if (isCancelled.get()) {
-                        if (!frameBitmap.isRecycled) {
-                            frameBitmap.recycle()
-                        }
-                        return@execute
-                    }
-
-                    FileOutputStream(outputFile).use { stream ->
-                        frameBitmap.compress(
-                            Bitmap.CompressFormat.JPEG,
-                            88,
-                            stream
+                        Text(
+                            text = "MUSIC VIDEO CREATOR",
+                            color = Muted,
+                            fontSize = 9.sp,
+                            letterSpacing = 2.sp
                         )
                     }
 
-                    if (!frameBitmap.isRecycled) {
-                        frameBitmap.recycle()
+                    Spacer(Modifier.weight(1f))
+
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(Panel),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = null,
+                            tint = LightPurple
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                Text(
+                    text = "PRÉ-VISUALIZAÇÃO",
+                    color = Muted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.8.sp
+                )
+
+                Spacer(Modifier.height(9.dp))
+
+                PreviewWindow(
+                    coverUri = coverUri,
+                    title = songTitle,
+                    artist = artist,
+                    lyrics = lyrics,
+                    currentLyricIndex = currentLyricIndex,
+                    rotation = discRotation
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    ImportButton(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.MusicNote,
+                        label = "MÚSICA"
+                    ) {
+                        audioPicker.launch(arrayOf("audio/*"))
                     }
 
-                    mainHandler.post {
-                        if (
-                            !isCancelled.get() &&
-                            renderWebView === webView
-                        ) {
-                            currentFrame = frameIndex + 1
-                            captureNextFrame()
-                        }
+                    ImportButton(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.Image,
+                        label = "CAPA"
+                    ) {
+                        coverPicker.launch(arrayOf("image/*"))
                     }
 
-                } catch (e: Exception) {
-                    if (!frameBitmap.isRecycled) {
-                        frameBitmap.recycle()
+                    ImportButton(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.Lyrics,
+                        label = "LETRAS"
+                    ) {
+                        lyricsPicker.launch(
+                            arrayOf("text/plain", "application/octet-stream")
+                        )
                     }
+                }
 
-                    mainHandler.post {
-                        if (!isCancelled.get()) {
-                            finishWithError(
-                                "FRAME_WRITE_ERROR",
-                                e.message ?: "Erro ao guardar uma imagem."
+                Spacer(Modifier.height(14.dp))
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Panel
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(15.dp)
+                    ) {
+                        Text(
+                            text = "SELEÇÃO DO EXCERTO",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.3.sp
+                        )
+
+                        Spacer(Modifier.height(5.dp))
+
+                        Text(
+                            text = "Escolhe exatamente a parte da música que queres transformar em Short.",
+                            color = Muted,
+                            fontSize = 11.sp
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        if (durationMs > 0L) {
+                            RangeSlider(
+                                value = excerptStartMs.toFloat()..
+                                    excerptEndMs.toFloat(),
+                                onValueChange = { range ->
+                                    val minimumGap = 1000f
+
+                                    var start = range.start.toLong()
+                                    var end = range.endInclusive.toLong()
+
+                                    if (end - start < minimumGap) {
+                                        end = start + 1000L
+                                    }
+
+                                    start = start.coerceIn(
+                                        0L,
+                                        (durationMs - 1000L).coerceAtLeast(0L)
+                                    )
+
+                                    end = end.coerceIn(
+                                        (start + 1000L).coerceAtMost(durationMs),
+                                        durationMs
+                                    )
+
+                                    excerptStartMs = start
+                                    excerptEndMs = end
+                                },
+                                valueRange = 0f..durationMs.toFloat(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = LightPurple,
+                                    activeTrackColor = Purple,
+                                    inactiveTrackColor = Color(0xFF393342)
+                                )
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                TimeLabel(
+                                    "INÍCIO",
+                                    formatTime(excerptStartMs)
+                                )
+
+                                TimeLabel(
+                                    "FIM",
+                                    formatTime(excerptEndMs)
+                                )
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        player.seekTo(excerptStartMs)
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Default.SkipPrevious,
+                                        contentDescription = "Ir para o início",
+                                        tint = Color.White
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        if (player.isPlaying) {
+                                            player.pause()
+                                        } else {
+                                            if (
+                                                player.currentPosition < excerptStartMs ||
+                                                player.currentPosition >= excerptEndMs
+                                            ) {
+                                                player.seekTo(excerptStartMs)
+                                            }
+
+                                            player.play()
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        if (isPlaying) Icons.Default.Pause
+                                        else Icons.Default.PlayArrow,
+                                        contentDescription = "Reproduzir",
+                                        tint = LightPurple,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+
+                                Spacer(Modifier.weight(1f))
+
+                                Text(
+                                    text = "${formatTime(currentPositionMs)} / ${formatTime(durationMs)}",
+                                    color = Muted,
+                                    fontSize = 11.sp
+                                )
+                            }
+
+                            Slider(
+                                value = currentPositionMs
+                                    .coerceIn(0L, durationMs)
+                                    .toFloat(),
+                                onValueChange = {
+                                    player.seekTo(it.toLong())
+                                },
+                                valueRange = 0f..durationMs.toFloat(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = LightPurple,
+                                    activeTrackColor = Purple,
+                                    inactiveTrackColor = Color(0xFF393342)
+                                )
+                            )
+                        } else {
+                            Text(
+                                text = "Importa primeiro uma música para escolher o excerto.",
+                                color = Muted,
+                                fontSize = 12.sp
                             )
                         }
                     }
                 }
-            }
 
-            bitmap = null
+                Spacer(Modifier.height(12.dp))
 
-        } catch (e: Exception) {
-            bitmap?.let {
-                if (!it.isRecycled) {
-                    it.recycle()
+                Text(
+                    text = statusMessage,
+                    color = LightPurple,
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Button(
+                    onClick = {
+                        statusMessage =
+                            "A exportação será ativada na próxima etapa."
+                    },
+                    enabled = audioUri != null && lyrics.isNotEmpty(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(15.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Purple,
+                        disabledContainerColor = Color(0xFF393342)
+                    )
+                ) {
+                    Icon(
+                        Icons.Default.Movie,
+                        contentDescription = null
+                    )
+
+                    Spacer(Modifier.width(9.dp))
+
+                    Text(
+                        text = "GERAR SHORT",
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
                 }
+
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewWindow(
+    coverUri: Uri?,
+    title: String,
+    artist: String,
+    lyrics: List<LyricLine>,
+    currentLyricIndex: Int,
+    rotation: Float
+) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(9f / 13f)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xFF09070E))
+            .border(
+                1.dp,
+                Color(0xFF393044),
+                RoundedCornerShape(22.dp)
+            )
+    ) {
+        Box(Modifier.fillMaxSize()) {
+
+            if (coverUri != null) {
+                AsyncImage(
+                    model = coverUri,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(30.dp),
+                    contentScale = ContentScale.Crop
+                )
             }
 
-            finishWithError(
-                "FRAME_CAPTURE_ERROR",
-                e.message ?: "Erro ao capturar uma imagem."
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0x9906040A),
+                                Color(0xCC08060D),
+                                Color(0xF208060D)
+                            )
+                        )
+                    )
             )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 23.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(62.dp)
+                            .rotate(rotation)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Purple, LightPurple, Color(0xFF342052))
+                                )
+                            )
+                            .border(
+                                2.dp,
+                                Color.White.copy(alpha = 0.45f),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (coverUri != null) {
+                            AsyncImage(
+                                model = coverUri,
+                                contentDescription = "Capa da música",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Icon(
+                                Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(13.dp))
+
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = title,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Text(
+                            text = artist,
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                val visibleLyrics = (-1..2).mapNotNull { offset ->
+                    val index = currentLyricIndex + offset
+                    lyrics.getOrNull(index)?.let { offset to it }
+                }
+
+                if (visibleLyrics.isEmpty()) {
+                    Text(
+                        text = if (lyrics.isEmpty()) {
+                            "As tuas letras\naparecem aqui"
+                        } else {
+                            lyrics.first().text
+                        },
+                        color = Color.White,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 31.sp
+                    )
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        visibleLyrics.forEach { (offset, line) ->
+                            Text(
+                                text = line.text,
+                                color = if (offset == 0) {
+                                    LightPurple
+                                } else {
+                                    Color.White.copy(
+                                        alpha = if (offset == 1) 0.55f else 0.28f
+                                    )
+                                },
+                                fontSize = if (offset == 0) 22.sp else 17.sp,
+                                fontWeight = if (offset == 0) {
+                                    FontWeight.ExtraBold
+                                } else {
+                                    FontWeight.Medium
+                                },
+                                textAlign = TextAlign.Center,
+                                lineHeight = 27.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Text(
+                    text = "KM SHORTS",
+                    color = Color.White.copy(alpha = 0.38f),
+                    fontSize = 9.sp,
+                    letterSpacing = 3.sp
+                )
+            }
         }
     }
+}
 
-    private fun finishRendering() {
-        if (isCancelled.get()) return
-
-        val path = frameDirectory?.absolutePath
-
-        cleanWebView()
-
-        val result = renderResult
-        renderResult = null
-
-        if (path == null) {
-            result?.error(
-                "RENDER_ERROR",
-                "A pasta das imagens não foi encontrada.",
-                null
-            )
-        } else {
-            result?.success(path)
-        }
-    }
-
-    private fun finishWithError(
-        code: String,
-        message: String
+@Composable
+private fun ImportButton(
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(58.dp),
+        shape = RoundedCornerShape(13.dp),
+        border = BorderStroke(
+            1.dp,
+            Color(0xFF393044)
+        ),
+        contentPadding = PaddingValues(4.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = LightPurple
+        )
     ) {
-        if (isCancelled.get()) return
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(19.dp)
+            )
 
-        cleanWebView()
+            Spacer(Modifier.height(3.dp))
 
-        val result = renderResult
-        renderResult = null
-
-        result?.error(code, message, null)
+            Text(
+                text = label,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
+}
 
-    private fun cancelFrameRendering() {
-        isCancelled.set(true)
+@Composable
+private fun TimeLabel(
+    label: String,
+    value: String
+) {
+    Column {
+        Text(
+            text = label,
+            color = Muted,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold
+        )
 
-        cleanWebView()
-
-        frameDirectory?.deleteRecursively()
-        frameDirectory = null
-
-        val result = renderResult
-        renderResult = null
-
-        result?.error(
-            "RENDER_CANCELLED",
-            "A renderização foi cancelada.",
-            null
+        Text(
+            text = value,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
         )
     }
+}
 
-    private fun cleanWebView() {
-        mainHandler.removeCallbacksAndMessages(null)
+private fun parseLrc(content: String): List<LyricLine> {
 
-        renderWebView?.let { webView ->
-            try {
-                (webView.parent as? ViewGroup)?.removeView(webView)
-                webView.stopLoading()
-                webView.destroy()
-            } catch (_: Exception) {
+    val pattern = Regex(
+        """\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]"""
+    )
+
+    val result = mutableListOf<LyricLine>()
+
+    content.lineSequence().forEach { line ->
+
+        val matches = pattern.findAll(line).toList()
+
+        if (matches.isNotEmpty()) {
+            val text = line
+                .replace(pattern, "")
+                .trim()
+
+            if (text.isNotBlank()) {
+                matches.forEach { match ->
+
+                    val minutes = match.groupValues[1].toLong()
+                    val seconds = match.groupValues[2].toLong()
+
+                    val fraction = match.groupValues
+                        .getOrNull(3)
+                        .orEmpty()
+                        .padEnd(3, '0')
+                        .take(3)
+
+                    val milliseconds = fraction
+                        .ifBlank { "0" }
+                        .toLong()
+
+                    val timeMs =
+                        minutes * 60_000L +
+                        seconds * 1_000L +
+                        milliseconds
+
+                    result.add(
+                        LyricLine(
+                            timeMs = timeMs,
+                            text = text
+                        )
+                    )
+                }
             }
         }
+    }
 
-        renderWebView = null
+    return result.sortedBy { it.timeMs }
+}
 
-        try {
-            renderExecutor.shutdownNow()
-        } catch (_: Exception) {
+private fun formatTime(milliseconds: Long): String {
+
+    val safe = milliseconds.coerceAtLeast(0L)
+
+    val minutes = safe / 60_000L
+    val seconds = (safe % 60_000L) / 1_000L
+    val millis = safe % 1_000L
+
+    return String.format(
+        Locale.US,
+        "%02d:%02d.%03d",
+        minutes,
+        seconds,
+        millis
+    )
+}
+
+private fun getDisplayName(
+    context: android.content.Context,
+    uri: Uri
+): String {
+
+    var name = "Música"
+
+    context.contentResolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null
+    )?.use { cursor ->
+
+        if (cursor.moveToFirst()) {
+            val index = cursor.getColumnIndex(
+                OpenableColumns.DISPLAY_NAME
+            )
+
+            if (index >= 0) {
+                name = cursor.getString(index) ?: name
+            }
         }
-
-        renderExecutor = Executors.newSingleThreadExecutor()
     }
 
-    override fun onDestroy() {
-        isCancelled.set(true)
-        cleanWebView()
-        super.onDestroy()
-    }
+    return name
 }
