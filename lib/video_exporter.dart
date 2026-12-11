@@ -36,11 +36,7 @@ class VideoExporter {
 
     result = result.replaceAll(RegExp(r'[. ]+$'), '');
 
-    if (result.isEmpty) {
-      result = 'KM Shorts';
-    }
-
-    return result;
+    return result.isEmpty ? 'KM Shorts' : result;
   }
 
   static Future<void> cancel() async {
@@ -48,15 +44,11 @@ class VideoExporter {
 
     try {
       await _channel.invokeMethod<bool>('cancelRendering');
-    } catch (_) {
-      // A renderização nativa pode já ter terminado.
-    }
+    } catch (_) {}
 
     try {
       await FFmpegKit.cancel();
-    } catch (_) {
-      // Pode ainda não existir uma sessão FFmpeg.
-    }
+    } catch (_) {}
   }
 
   static void _checkCancelled() {
@@ -68,14 +60,20 @@ class VideoExporter {
   static Future<dynamic> _executeAsync(String command) async {
     final completer = Completer<dynamic>();
 
-    FFmpegKit.executeAsync(
-      command,
-      (session) {
-        if (!completer.isCompleted) {
-          completer.complete(session);
-        }
-      },
-    );
+    try {
+      FFmpegKit.executeAsync(
+        command,
+        (session) {
+          if (!completer.isCompleted) {
+            completer.complete(session);
+          }
+        },
+      );
+    } catch (e) {
+      if (!completer.isCompleted) {
+        completer.completeError(e);
+      }
+    }
 
     return completer.future;
   }
@@ -109,10 +107,10 @@ class VideoExporter {
     _checkCancelled();
 
     if (!ReturnCode.isSuccess(returnCode)) {
-      final logs = await session.getOutput();
+      final logs = await session.getOutput() ?? '';
 
       throw Exception(
-        'Erro na codificação do vídeo: $logs',
+        'Erro na codificação do vídeo:\n$logs',
       );
     }
 
@@ -140,10 +138,19 @@ class VideoExporter {
       );
     }
 
+    if (!segmentStart.isFinite ||
+        !segmentEnd.isFinite ||
+        segmentStart < 0 ||
+        segmentEnd <= segmentStart) {
+      throw Exception('O excerto selecionado não é válido.');
+    }
+
     final duration = segmentEnd - segmentStart;
 
-    if (duration <= 0) {
-      throw Exception('O excerto selecionado não é válido.');
+    if (duration < 0.1) {
+      throw Exception(
+        'O excerto tem de ter pelo menos 0,1 segundos.',
+      );
     }
 
     final audioFile = File(audioPath);
@@ -155,23 +162,28 @@ class VideoExporter {
     _isExporting = true;
     _cancelRequested = false;
 
-    final temporaryDirectory = await getTemporaryDirectory();
-
-    final framesDirectory = Directory(
-      '${temporaryDirectory.path}/km_shorts_frames',
-    );
-
-    final safeTitle = _safeFileName(title);
-    final safeArtist = _safeFileName(artist);
-
-    final outputName =
-        '$safeTitle - $safeArtist - lyrics.mp4';
-
-    final outputFile = File(
-      '${temporaryDirectory.path}/$outputName',
-    );
+    Directory? framesDirectory;
+    File? outputFile;
 
     try {
+      _checkCancelled();
+
+      final temporaryDirectory = await getTemporaryDirectory();
+
+      framesDirectory = Directory(
+        '${temporaryDirectory.path}/km_shorts_frames',
+      );
+
+      final safeTitle = _safeFileName(title);
+      final safeArtist = _safeFileName(artist);
+
+      final outputName =
+          '$safeTitle - $safeArtist - lyrics.mp4';
+
+      outputFile = File(
+        '${temporaryDirectory.path}/$outputName',
+      );
+
       if (await framesDirectory.exists()) {
         await framesDirectory.delete(recursive: true);
       }
@@ -184,17 +196,38 @@ class VideoExporter {
 
       _checkCancelled();
 
-      /*
-       * Enviar apenas as letras pertencentes ao excerto.
-       * Os tempos já são relativos ao início do excerto.
-       */
-      final selectedLyrics =
-          (videoData['lyrics'] as List? ?? [])
-              .where((item) {
-                final time = (item['time'] as num).toDouble();
-                return time >= 0 && time <= duration;
-              })
-              .toList();
+      // Filtrar as letras pertencentes ao excerto selecionado.
+      // Os tempos das letras são relativos ao início do excerto.
+      final selectedLyrics = <Map<String, dynamic>>[];
+
+      final originalLyrics =
+          videoData['lyrics'] as List? ?? [];
+
+      for (final item in originalLyrics) {
+        if (item is! Map) continue;
+
+        final rawTime = item['time'];
+        final rawText = item['text'];
+
+        if (rawTime is! num || rawText == null) continue;
+
+        final time = rawTime.toDouble();
+
+        if (!time.isFinite || time < 0 || time > duration) {
+          continue;
+        }
+
+        selectedLyrics.add({
+          ...Map<String, dynamic>.from(item),
+          'time': time,
+          'text': rawText.toString(),
+        });
+      }
+
+      selectedLyrics.sort(
+        (a, b) => (a['time'] as double)
+            .compareTo(b['time'] as double),
+      );
 
       final dataJson = jsonEncode({
         ...videoData,
@@ -202,9 +235,9 @@ class VideoExporter {
         'lyrics': selectedLyrics,
       });
 
-      /*
-       * A captura nativa recebe apenas a duração selecionada.
-       */
+      _checkCancelled();
+
+      // Gerar os fotogramas da animação.
       final framesPath =
           await _channel.invokeMethod<String>(
         'renderFrames',
@@ -226,6 +259,7 @@ class VideoExporter {
 
       final inputPattern = '$framesPath/frame_%06d.jpg';
 
+      // O início do áudio corresponde exatamente ao início escolhido.
       final commonInput = [
         '-y',
         '-framerate $fps',
@@ -249,14 +283,13 @@ class VideoExporter {
         _quote(outputFile.path),
       ];
 
-      /*
-       * Tentar codificação H.264 por hardware.
-       * Nem todos os dispositivos Android a disponibilizam.
-       */
+      _checkCancelled();
+
       final hasMediaCodec = await _supportsMediaCodec();
 
       var hardwareSucceeded = false;
 
+      // Primeiro tentar codificação por hardware.
       if (hasMediaCodec) {
         try {
           final hardwareCommand = [
@@ -274,7 +307,7 @@ class VideoExporter {
           );
 
           hardwareSucceeded = true;
-        } catch (e) {
+        } catch (_) {
           if (_cancelRequested) {
             throw const ExportCancelledException();
           }
@@ -285,12 +318,10 @@ class VideoExporter {
         }
       }
 
-      /*
-       * Alternativa compatível: codificação por software.
-       */
-      if (!hardwareSucceeded) {
-        _checkCancelled();
+      _checkCancelled();
 
+      // Se o hardware não funcionar, utilizar codificação por software.
+      if (!hardwareSucceeded) {
         final softwareCommand = [
           ...commonInput,
           '-c:v libx264',
@@ -308,6 +339,11 @@ class VideoExporter {
 
       _checkCancelled();
 
+      if (!await outputFile.exists() ||
+          await outputFile.length() == 0) {
+        throw Exception('Não foi possível criar o ficheiro MP4.');
+      }
+
       return outputFile;
     } on PlatformException catch (e) {
       if (_cancelRequested || e.code == 'RENDER_CANCELLED') {
@@ -316,14 +352,19 @@ class VideoExporter {
 
       rethrow;
     } finally {
-      if (await framesDirectory.exists()) {
+      if (framesDirectory != null &&
+          await framesDirectory.exists()) {
         await framesDirectory.delete(recursive: true);
       }
 
-      if (_cancelRequested && await outputFile.exists()) {
+      if (_cancelRequested &&
+          outputFile != null &&
+          await outputFile.exists()) {
         await outputFile.delete();
       }
 
+      // Libertar sempre o estado da exportação,
+      // mesmo que ocorra um erro durante a preparação.
       _isExporting = false;
     }
   }
