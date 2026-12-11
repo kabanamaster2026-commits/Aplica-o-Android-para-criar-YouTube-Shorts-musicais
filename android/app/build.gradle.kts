@@ -12,13 +12,13 @@ android {
         applicationId = "com.kabanamaster.km_shorts.km_shorts"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     sourceSets {
         getByName("main") {
-            assets.srcDir("../../assets")
+            assets.srcDir(rootProject.file("../assets"))
         }
     }
 
@@ -58,7 +58,6 @@ dependencies {
 
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
 
-    // Media3 atualizado para 1.9.0
     implementation("androidx.media3:media3-exoplayer:1.9.0")
     implementation("androidx.media3:media3-common:1.9.0")
     implementation("androidx.media3:media3-transformer:1.9.0")
