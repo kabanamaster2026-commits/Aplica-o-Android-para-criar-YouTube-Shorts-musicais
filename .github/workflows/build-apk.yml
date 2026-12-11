@@ -15,25 +15,24 @@ jobs:
       - name: Download project
         uses: actions/checkout@v4
 
-      - name: Install Flutter
-        uses: subosito/flutter-action@v2
+      - name: Install Java 17
+        uses: actions/setup-java@v4
         with:
-          channel: stable
-          cache: true
+          distribution: temurin
+          java-version: '17'
 
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
 
-      - name: Check code
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
-      - name: Build APK
-        run: flutter build apk --debug
+      - name: Build native Android APK
+        run: gradle -p android assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: KM-Shorts-APK
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
