@@ -532,14 +532,14 @@ private fun KMShortsApp() {
 
                                     val checkScript = """
                                         (function() {
-                                            var stage = document.querySelector('.stage') ||
-                                                        document.querySelector('#stage');
-                                            var ready = typeof window.kmSetData === 'function' &&
-                                                        typeof window.kmSetPlayback === 'function' &&
-                                                        typeof window.kmRenderFrame === 'function' &&
-                                                        !!stage &&
-                                                        stage.getBoundingClientRect().width > 0 &&
-                                                        stage.getBoundingClientRect().height > 0;
+                                         var ready = window.kmPageReady === true &&
+            typeof window.kmSetData === 'function' &&
+            typeof window.kmSetPlayback === 'function' &&
+            typeof window.kmRenderFrame === 'function' &&
+            typeof window.kmGetStatus === 'function' &&
+            !!stage &&
+            stage.getBoundingClientRect().width > 0 &&
+            stage.getBoundingClientRect().height > 0;
                                             return ready ? 'KM_READY' :
                                                 'WAIT|' + typeof window.kmSetData + '|' +
                                                 typeof window.kmSetPlayback + '|' +
@@ -593,17 +593,11 @@ private fun KMShortsApp() {
                         webReady = false
 
                         try {
-                            val html = viewContext.assets
-                                .open("shorts_preview.html")
-                                .bufferedReader(Charsets.UTF_8)
-                                .use { it.readText() }
+                         // Verificar se o HTML está incluído nos recursos da aplicação.
+viewContext.assets.open("shorts_preview.html").use { }
 
-                            loadDataWithBaseURL(
-                                "file:///android_asset/",
-                                html,
-                                "text/html",
-                                "UTF-8",
-                                null
+// Abrir diretamente o ficheiro HTML original da aplicação.
+loadUrl("file:///android_asset/shorts_preview.html")
                             )
                         } catch (e: Exception) {
                             Log.e(
