@@ -11,6 +11,9 @@ class VideoExporter {
   static const MethodChannel _channel =
       MethodChannel('km_shorts/render');
 
+  // 24 FPS: menos fotogramas para gerar e exportar.
+  static const int fps = 24;
+
   static String _quote(String value) {
     return "'${value.replaceAll("'", "'\\''")}'";
   }
@@ -22,16 +25,20 @@ class VideoExporter {
     required double segmentEnd,
   }) async {
     if (!Platform.isAndroid) {
-      throw Exception('A exportação está disponível nesta versão Android.');
+      throw Exception(
+        'A exportação está disponível nesta versão Android.',
+      );
     }
 
     final duration = segmentEnd - segmentStart;
 
     if (duration <= 0) {
-      throw Exception('O excerto de música não é válido.');
+      throw Exception('O excerto selecionado não é válido.');
     }
 
-    if (!await File(audioPath).exists()) {
+    final audioFile = File(audioPath);
+
+    if (!await audioFile.exists()) {
       throw Exception('O ficheiro de música não foi encontrado.');
     }
 
@@ -51,46 +58,71 @@ class VideoExporter {
 
     await framesDirectory.create(recursive: true);
 
+    // Enviar apenas os dados do excerto selecionado.
+    final selectedLyrics =
+        (videoData['lyrics'] as List? ?? [])
+            .where((item) {
+              final time = (item['time'] as num).toDouble();
+              return time >= 0 && time <= duration;
+            })
+            .toList();
+
     final dataJson = jsonEncode({
       ...videoData,
       'segmentDuration': duration,
+      'lyrics': selectedLyrics,
     });
 
     try {
-      final framesPath = await _channel.invokeMethod<String>(
+      // Renderizar apenas a duração selecionada.
+      final framesPath =
+          await _channel.invokeMethod<String>(
         'renderFrames',
         {
           'dataJson': dataJson,
           'duration': duration,
-          'fps': 30,
+          'fps': fps,
           'outputDir': framesDirectory.path,
         },
       );
 
       if (framesPath == null || framesPath.isEmpty) {
-        throw Exception('Não foi possível gerar as imagens do vídeo.');
+        throw Exception(
+          'Não foi possível gerar os fotogramas.',
+        );
       }
 
       final inputPattern = '$framesPath/frame_%06d.jpg';
 
+      // O início e a duração são aplicados à entrada
+      // de áudio, não à música completa.
       final command = [
         '-y',
-        '-framerate 30',
+
+        '-framerate $fps',
         '-start_number 0',
         '-i ${_quote(inputPattern)}',
+
         '-ss ${segmentStart.toStringAsFixed(3)}',
         '-t ${duration.toStringAsFixed(3)}',
         '-i ${_quote(audioPath)}',
+
         '-map 0:v:0',
         '-map 1:a:0',
+
         '-c:v libx264',
         '-preset ultrafast',
-        '-crf 18',
+        '-crf 20',
         '-pix_fmt yuv420p',
-        '-r 30',
+        '-r $fps',
+
         '-c:a aac',
         '-b:a 192k',
+
+        '-t ${duration.toStringAsFixed(3)}',
         '-shortest',
+        '-movflags +faststart',
+
         _quote(outputFile.path),
       ].join(' ');
 
@@ -99,14 +131,15 @@ class VideoExporter {
 
       if (!ReturnCode.isSuccess(returnCode)) {
         final logs = await session.getOutput();
+
         throw Exception(
-          'O FFmpeg não conseguiu criar o vídeo. $logs',
+          'Erro na criação do MP4: $logs',
         );
       }
 
       if (!await outputFile.exists() ||
           await outputFile.length() == 0) {
-        throw Exception('O ficheiro MP4 ficou vazio.');
+        throw Exception('O MP4 gerado está vazio.');
       }
 
       return outputFile;
