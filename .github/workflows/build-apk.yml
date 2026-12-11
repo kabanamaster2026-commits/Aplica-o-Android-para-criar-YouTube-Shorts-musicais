@@ -26,8 +26,12 @@ jobs:
         with:
           gradle-version: '9.5.0'
 
+      - name: Validate Android Manifest XML
+        run: |
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('android/app/src/main/AndroidManifest.xml'); print('AndroidManifest.xml: XML válido')"
+
       - name: Build native Android APK
-        run: gradle -p android assembleDebug --no-daemon
+        run: gradle -p android assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
