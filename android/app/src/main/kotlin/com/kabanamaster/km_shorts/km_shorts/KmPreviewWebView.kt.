@@ -1,0 +1,279 @@
+
+package com.kabanamaster.km_shorts.km_shorts
+
+import android.content.Context
+import android.graphics.Color
+import android.util.Log
+import android.view.View
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.os.Handler
+import android.os.Looper
+
+object KmPreviewWebView {
+
+    private const val TAG = "KM_PREVIEW"
+    private const val MAX_ATTEMPTS = 50
+    private const val RETRY_DELAY = 150L
+
+    fun create(
+        context: Context,
+        onStatus: (Boolean, String) -> Unit
+    ): WebView {
+
+        val webView = WebView(context)
+
+        webView.setBackgroundColor(Color.rgb(5, 5, 9))
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
+        webView.isVerticalScrollBarEnabled = false
+        webView.isHorizontalScrollBarEnabled = false
+        webView.overScrollMode = View.OVER_SCROLL_NEVER
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            loadsImagesAutomatically = true
+            blockNetworkImage = false
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportMultipleWindows(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+        }
+
+        val handler = Handler(Looper.getMainLooper())
+
+        var attempts = 0
+        var pageFinished = false
+        var reportedReady = false
+
+        fun reportFailure(message: String) {
+            Log.e(TAG, message)
+            onStatus(false, message)
+        }
+
+        fun checkPage() {
+
+            if (reportedReady || !pageFinished) {
+                return
+            }
+
+            attempts++
+
+            webView.evaluateJavascript(
+                """
+                (function() {
+                    var stage = document.getElementById('stage');
+
+                    return !!(
+                        document.readyState !== 'loading' &&
+                        typeof window.kmSetData === 'function' &&
+                        typeof window.kmSetPlayback === 'function' &&
+                        typeof window.kmRenderFrame === 'function' &&
+                        window.kmPageReady === true &&
+                        stage &&
+                        stage.clientWidth > 0 &&
+                        stage.clientHeight > 0
+                    );
+                })();
+                """.trimIndent()
+            ) { result ->
+
+                if (result == "true") {
+
+                    reportedReady = true
+
+                    Log.i(
+                        TAG,
+                        "Template HTML carregado e pronto."
+                    )
+
+                    onStatus(
+                        true,
+                        "Pré-visualização carregada."
+                    )
+
+                } else if (attempts < MAX_ATTEMPTS) {
+
+                    handler.postDelayed(
+                        { checkPage() },
+                        RETRY_DELAY
+                    )
+
+                } else {
+
+                    webView.evaluateJavascript(
+                        "window.kmGetStatus ? window.kmGetStatus() : 'DIAGNOSTICO_INDISPONIVEL';"
+                    ) { diagnostic ->
+
+                        reportFailure(
+                            "O HTML abriu, mas não ficou pronto. " +
+                                "Diagnóstico: " + diagnostic
+                        )
+                    }
+                }
+            }
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+
+            override fun onConsoleMessage(
+                consoleMessage: ConsoleMessage
+            ): Boolean {
+
+                val message =
+                    "${consoleMessage.message()} " +
+                    "(${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})"
+
+                when (consoleMessage.messageLevel()) {
+                    ConsoleMessage.MessageLevel.ERROR -> {
+                        Log.e(TAG, message)
+                    }
+
+                    ConsoleMessage.MessageLevel.WARNING -> {
+                        Log.w(TAG, message)
+                    }
+
+                    else -> {
+                        Log.d(TAG, message)
+                    }
+                }
+
+                return true
+            }
+
+            override fun onProgressChanged(
+                view: WebView?,
+                newProgress: Int
+            ) {
+                super.onProgressChanged(view, newProgress)
+
+                Log.d(
+                    TAG,
+                    "Carregamento HTML: $newProgress%"
+                )
+            }
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+
+            override fun onPageFinished(
+                view: WebView?,
+                url: String?
+            ) {
+                super.onPageFinished(view, url)
+
+                Log.i(
+                    TAG,
+                    "Página terminada: $url"
+                )
+
+                pageFinished = true
+                attempts = 0
+
+                handler.postDelayed(
+                    { checkPage() },
+                    100L
+                )
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+
+                if (request?.isForMainFrame == true) {
+
+                    val message =
+                        "Erro ao abrir o HTML: " +
+                            (error?.description ?: "erro desconhecido")
+
+                    reportFailure(message)
+                }
+            }
+        }
+
+        try {
+
+            val html = context.assets.open(
+                "shorts_preview.html"
+            ).bufferedReader(Charsets.UTF_8).use {
+                it.readText()
+            }
+
+            if (html.isBlank()) {
+                throw IllegalStateException(
+                    "O ficheiro shorts_preview.html está vazio."
+                )
+            }
+
+            Log.i(
+                TAG,
+                "HTML lido dos assets: ${html.length} caracteres."
+            )
+
+            webView.loadDataWithBaseURL(
+                "file:///android_asset/",
+                html,
+                "text/html",
+                "UTF-8",
+                null
+            )
+
+        } catch (error: Exception) {
+
+            reportFailure(
+                "Não foi possível ler assets/shorts_preview.html: " +
+                    (error.message ?: "erro desconhecido")
+            )
+
+            webView.loadDataWithBaseURL(
+                "file:///android_asset/",
+                """
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta name="viewport"
+                          content="width=device-width, initial-scale=1">
+                    <style>
+                        html,body {
+                            margin:0;
+                            width:100%;
+                            height:100%;
+                            background:#050509;
+                            color:white;
+                            font-family:Arial,sans-serif;
+                        }
+                        main {
+                            padding:24px;
+                            color:#ff8585;
+                        }
+                    </style>
+                </head>
+                <body>
+                    <main>
+                        <h3>Erro na pré-visualização</h3>
+                        <p>Não foi possível carregar o template HTML.</p>
+                    </main>
+                </body>
+                </html>
+                """.trimIndent(),
+                "text/html",
+                "UTF-8",
+                null
+            )
+        }
+
+        return webView
+    }
+}
