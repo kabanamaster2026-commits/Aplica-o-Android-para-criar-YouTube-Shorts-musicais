@@ -1,3 +1,4 @@
+
 package com.kabanamaster.km_shorts.km_shorts
 
 import android.content.Context
@@ -50,29 +51,52 @@ private val Purple = Color(0xFF9860E8)
 private val LightPurple = Color(0xFFC9A3FF)
 private val Muted = Color(0xFF96909F)
 
-private data class LyricLine(val timeMs: Long, val text: String)
-private data class TrackMetadata(val title: String, val artist: String, val album: String)
-private data class LyricsData(val lines: List<LyricLine>, val synced: Boolean)
+private data class LyricLine(
+    val timeMs: Long,
+    val text: String
+)
+
+private data class TrackMetadata(
+    val title: String,
+    val artist: String,
+    val album: String
+)
+
+private data class LyricsData(
+    val lines: List<LyricLine>,
+    val synced: Boolean
+)
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { KMShortsApp() }
+        setContent {
+            KMShortsApp()
+        }
     }
 }
 
 @Composable
 private fun KMShortsApp() {
+
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val player = remember { ExoPlayer.Builder(context).build() }
+    val player = remember {
+        ExoPlayer.Builder(context).build()
+    }
 
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var coverData by remember { mutableStateOf("") }
+
     var songTitle by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
     var album by remember { mutableStateOf("") }
-    var lyrics by remember { mutableStateOf(emptyList<LyricLine>()) }
+
+    var lyrics by remember {
+        mutableStateOf(emptyList<LyricLine>())
+    }
+
     var lyricsSynced by remember { mutableStateOf(false) }
 
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -96,21 +120,26 @@ private fun KMShortsApp() {
     }
 
     fun searchTrackData() {
+
         if (busy || exportJob != null) return
 
         val title = songTitle.trim()
         val performer = artist.trim()
 
         if (title.isBlank() || performer.isBlank()) {
-            statusMessage = "Preenche o título e o artista para procurar letras e capa."
+            statusMessage =
+                "Preenche o título e o artista para procurar letras e capa."
             return
         }
 
         scope.launch {
+
             busy = true
 
             try {
-                statusMessage = "A procurar letras sincronizadas gratuitamente…"
+
+                statusMessage =
+                    "A procurar letras sincronizadas gratuitamente…"
 
                 val foundLyrics = withContext(Dispatchers.IO) {
                     searchLyrics(title, performer)
@@ -125,6 +154,7 @@ private fun KMShortsApp() {
                 }
 
                 if (coverData.isBlank()) {
+
                     statusMessage = "A procurar a capa do single…"
 
                     val foundCover = withContext(Dispatchers.IO) {
@@ -151,12 +181,15 @@ private fun KMShortsApp() {
                 }
 
                 if (lyrics.isNotEmpty() && !lyricsSynced) {
-                    statusMessage += " As letras não têm tempos sincronizados."
+                    statusMessage +=
+                        " As letras não têm tempos sincronizados."
                 }
 
             } catch (e: Exception) {
+
                 statusMessage = "Erro na pesquisa: " +
                     (e.message ?: "verifica a ligação à Internet.")
+
             } finally {
                 busy = false
             }
@@ -168,12 +201,14 @@ private fun KMShortsApp() {
     ) { uri ->
 
         if (uri != null) {
+
             try {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            } catch (_: Exception) { }
+            } catch (_: Exception) {
+            }
 
             audioUri = uri
 
@@ -201,6 +236,7 @@ private fun KMShortsApp() {
             currentPositionMs = 0L
             excerptStartMs = 0L
             excerptEndMs = 0L
+
             startText = "00:00.000"
             endText = "00:00.000"
 
@@ -224,20 +260,25 @@ private fun KMShortsApp() {
     ) { uri ->
 
         if (uri != null) {
+
             try {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            } catch (_: Exception) { }
+            } catch (_: Exception) {
+            }
 
             try {
+
                 val bytes = context.contentResolver
                     .openInputStream(uri)
                     ?.use { it.readBytes() }
 
                 if (bytes != null) {
-                    val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+
+                    val mime = context.contentResolver.getType(uri)
+                        ?: "image/jpeg"
 
                     coverData = "data:" + mime + ";base64," +
                         android.util.Base64.encodeToString(
@@ -246,6 +287,7 @@ private fun KMShortsApp() {
                         )
 
                     statusMessage = "Capa manual carregada."
+
                 } else {
                     statusMessage = "Não foi possível ler a imagem."
                 }
@@ -257,18 +299,25 @@ private fun KMShortsApp() {
     }
 
     DisposableEffect(player) {
-        onDispose { player.release() }
+        onDispose {
+            player.release()
+        }
     }
 
     DisposableEffect(previewWebView) {
-        onDispose { previewWebView?.destroy() }
+        onDispose {
+            previewWebView?.destroy()
+        }
     }
 
     LaunchedEffect(player) {
+
         while (true) {
+
             val actualDuration = player.duration
 
             if (actualDuration > 0L) {
+
                 durationMs = actualDuration
 
                 if (excerptEndMs == 0L) {
@@ -277,7 +326,9 @@ private fun KMShortsApp() {
                 }
             }
 
-            currentPositionMs = player.currentPosition.coerceAtLeast(0L)
+            currentPositionMs =
+                player.currentPosition.coerceAtLeast(0L)
+
             isPlaying = player.isPlaying
 
             delay(100L)
@@ -285,7 +336,9 @@ private fun KMShortsApp() {
     }
 
     LaunchedEffect(player, excerptStartMs, excerptEndMs) {
+
         while (true) {
+
             if (
                 player.isPlaying &&
                 excerptEndMs > excerptStartMs &&
@@ -309,17 +362,27 @@ private fun KMShortsApp() {
         excerptStartMs,
         excerptEndMs
     ) {
+
         val web = previewWebView
 
         if (webReady && web != null) {
+
             val data = JSONObject()
 
-            data.put("title", songTitle.ifBlank { "Título da música" })
-            data.put("artist", artist.ifBlank { "Nome do artista" })
+            data.put(
+                "title",
+                songTitle.ifBlank { "Título da música" }
+            )
+
+            data.put(
+                "artist",
+                artist.ifBlank { "Nome do artista" }
+            )
 
             data.put(
                 "segmentDuration",
-                ((excerptEndMs - excerptStartMs).coerceAtLeast(100L)) / 1000.0
+                ((excerptEndMs - excerptStartMs)
+                    .coerceAtLeast(100L)) / 1000.0
             )
 
             data.put("cover", coverData)
@@ -329,9 +392,10 @@ private fun KMShortsApp() {
             lyrics
                 .filter {
                     it.timeMs >= excerptStartMs &&
-                    it.timeMs <= excerptEndMs
+                        it.timeMs <= excerptEndMs
                 }
                 .forEach { line ->
+
                     lyricArray.put(
                         JSONObject().apply {
                             put(
@@ -361,11 +425,14 @@ private fun KMShortsApp() {
         excerptStartMs,
         isPlaying
     ) {
+
         val web = previewWebView
 
         if (webReady && web != null && exportJob == null) {
+
             val relative =
-                (currentPositionMs - excerptStartMs).coerceAtLeast(0L) / 1000.0
+                (currentPositionMs - excerptStartMs)
+                    .coerceAtLeast(0L) / 1000.0
 
             web.evaluateJavascript(
                 "window.kmSetPlayback(" +
@@ -385,10 +452,12 @@ private fun KMShortsApp() {
             surface = Panel
         )
     ) {
+
         Surface(
             Modifier.fillMaxSize(),
             color = Background
         ) {
+
             Column(
                 Modifier
                     .fillMaxSize()
@@ -398,8 +467,12 @@ private fun KMShortsApp() {
 
                 Spacer(Modifier.height(20.dp))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+
                     Column {
+
                         Text(
                             "KM SHORTS",
                             color = Color.White,
@@ -437,14 +510,21 @@ private fun KMShortsApp() {
                         .clip(RoundedCornerShape(18.dp)),
 
                     factory = { viewContext ->
+
                         WebView(viewContext).apply {
+
                             settings.javaScriptEnabled = true
                             settings.allowFileAccess = true
-                            setBackgroundColor(android.graphics.Color.BLACK)
+
+                            setBackgroundColor(
+                                android.graphics.Color.BLACK
+                            )
+
                             isVerticalScrollBarEnabled = false
                             isHorizontalScrollBarEnabled = false
 
                             webViewClient = object : WebViewClient() {
+
                                 override fun onPageFinished(
                                     view: WebView?,
                                     url: String?
@@ -455,18 +535,26 @@ private fun KMShortsApp() {
                             }
 
                             previewWebView = this
-                            loadUrl("file:///android_asset/shorts_preview.html")
+
+                            loadUrl(
+                                "file:///android_asset/shorts_preview.html"
+                            )
                         }
                     },
 
-                    update = { previewWebView = it }
+                    update = {
+                        previewWebView = it
+                    }
                 )
 
                 Spacer(Modifier.height(18.dp))
                 SectionTitle("FICHEIROS")
                 Spacer(Modifier.height(9.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+
                     ImportButton(
                         Modifier.weight(1f),
                         Icons.Default.MusicNote,
@@ -518,31 +606,44 @@ private fun KMShortsApp() {
 
                 if (album.isNotBlank()) {
                     Spacer(Modifier.height(5.dp))
-                    Text("Álbum: $album", color = Muted, fontSize = 10.sp)
+                    Text(
+                        "Álbum: $album",
+                        color = Muted,
+                        fontSize = 10.sp
+                    )
                 }
 
                 Spacer(Modifier.height(9.dp))
 
                 Button(
                     onClick = { searchTrackData() },
-                    enabled = !busy && exportJob == null &&
-                        songTitle.isNotBlank() && artist.isNotBlank(),
+                    enabled = !busy &&
+                        exportJob == null &&
+                        songTitle.isNotBlank() &&
+                        artist.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Purple
                     )
                 ) {
+
                     if (busy) {
+
                         CircularProgressIndicator(
                             Modifier.size(17.dp),
                             strokeWidth = 2.dp
                         )
+
                     } else {
                         Icon(Icons.Default.Search, null)
                     }
 
                     Spacer(Modifier.width(7.dp))
-                    Text(if (busy) "A PESQUISAR…" else "PROCURAR LETRAS E CAPA")
+
+                    Text(
+                        if (busy) "A PESQUISAR…"
+                        else "PROCURAR LETRAS E CAPA"
+                    )
                 }
 
                 Spacer(Modifier.height(18.dp))
@@ -552,8 +653,11 @@ private fun KMShortsApp() {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Panel)
+                    colors = CardDefaults.cardColors(
+                        containerColor = Panel
+                    )
                 ) {
+
                     Column(Modifier.padding(15.dp)) {
 
                         Text(
@@ -564,10 +668,14 @@ private fun KMShortsApp() {
 
                         Spacer(Modifier.height(12.dp))
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+
                             OutlinedTextField(
                                 value = startText,
                                 onValueChange = { value ->
+
                                     startText = value
                                     val parsed = parseTime(value)
 
@@ -588,13 +696,15 @@ private fun KMShortsApp() {
                             OutlinedTextField(
                                 value = endText,
                                 onValueChange = { value ->
+
                                     endText = value
                                     val parsed = parseTime(value)
 
                                     if (
                                         parsed != null &&
                                         parsed > excerptStartMs &&
-                                        (durationMs == 0L || parsed <= durationMs)
+                                        (durationMs == 0L ||
+                                            parsed <= durationMs)
                                     ) {
                                         excerptEndMs = parsed
                                     }
@@ -617,14 +727,18 @@ private fun KMShortsApp() {
                         Spacer(Modifier.height(12.dp))
 
                         if (durationMs > 0L) {
+
                             Slider(
                                 value = currentPositionMs
                                     .coerceIn(0L, durationMs)
                                     .toFloat(),
+
                                 onValueChange = {
                                     player.seekTo(it.toLong())
                                 },
+
                                 valueRange = 0f..durationMs.toFloat(),
+
                                 colors = SliderDefaults.colors(
                                     thumbColor = LightPurple,
                                     activeTrackColor = Purple,
@@ -634,13 +748,16 @@ private fun KMShortsApp() {
 
                             Row(
                                 Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement =
+                                    Arrangement.SpaceBetween
                             ) {
+
                                 Text(
                                     formatTime(currentPositionMs),
                                     color = Color.White,
                                     fontSize = 12.sp
                                 )
+
                                 Text(
                                     formatTime(durationMs),
                                     color = Muted,
@@ -655,6 +772,7 @@ private fun KMShortsApp() {
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+
                                 IconButton(
                                     onClick = {
                                         player.seekTo(excerptStartMs)
@@ -669,22 +787,30 @@ private fun KMShortsApp() {
 
                                 IconButton(
                                     onClick = {
+
                                         if (player.isPlaying) {
                                             player.pause()
                                         } else {
+
                                             if (
-                                                player.currentPosition < excerptStartMs ||
-                                                player.currentPosition >= excerptEndMs
+                                                player.currentPosition <
+                                                excerptStartMs ||
+                                                player.currentPosition >=
+                                                excerptEndMs
                                             ) {
                                                 player.seekTo(excerptStartMs)
                                             }
+
                                             player.play()
                                         }
                                     }
                                 ) {
                                     Icon(
-                                        if (isPlaying) Icons.Default.Pause
-                                        else Icons.Default.PlayArrow,
+                                        if (isPlaying) {
+                                            Icons.Default.Pause
+                                        } else {
+                                            Icons.Default.PlayArrow
+                                        },
                                         "Reproduzir ou pausar",
                                         tint = LightPurple,
                                         modifier = Modifier.size(34.dp)
@@ -704,7 +830,9 @@ private fun KMShortsApp() {
                                     )
                                 }
                             }
+
                         } else {
+
                             Text(
                                 "Importa uma música para obter a duração.",
                                 color = Muted,
@@ -717,7 +845,8 @@ private fun KMShortsApp() {
                         Text(
                             "Duração do excerto: " +
                                 formatTime(
-                                    (excerptEndMs - excerptStartMs).coerceAtLeast(0L)
+                                    (excerptEndMs - excerptStartMs)
+                                        .coerceAtLeast(0L)
                                 ),
                             color = LightPurple,
                             fontSize = 12.sp,
@@ -733,11 +862,17 @@ private fun KMShortsApp() {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Panel)
+                    colors = CardDefaults.cardColors(
+                        containerColor = Panel
+                    )
                 ) {
+
                     Column(Modifier.padding(15.dp)) {
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+
                             Icon(
                                 Icons.Default.Movie,
                                 null,
@@ -757,6 +892,7 @@ private fun KMShortsApp() {
                         Spacer(Modifier.height(10.dp))
 
                         if (exportJob != null) {
+
                             LinearProgressIndicator(
                                 progress = { exportProgress },
                                 modifier = Modifier.fillMaxWidth(),
@@ -788,6 +924,7 @@ private fun KMShortsApp() {
                             }
 
                         } else {
+
                             Text(
                                 "O vídeo será criado apenas com o excerto selecionado e guardado na pasta Movies/KM Shorts.",
                                 color = Muted,
@@ -798,26 +935,39 @@ private fun KMShortsApp() {
 
                             Button(
                                 onClick = {
+
                                     val web = previewWebView
                                     val audio = audioUri
 
-                                    if (audio == null || web == null || !webReady) {
+                                    if (
+                                        audio == null ||
+                                        web == null ||
+                                        !webReady
+                                    ) {
                                         statusMessage =
                                             "Importa uma música e aguarda pela pré-visualização."
-                                    } else if (excerptEndMs <= excerptStartMs) {
+
+                                    } else if (
+                                        excerptEndMs <= excerptStartMs
+                                    ) {
                                         statusMessage =
                                             "Define um início e um fim válidos para o excerto."
+
                                     } else if (lyrics.isEmpty()) {
                                         statusMessage =
                                             "Procura primeiro as letras para criar o vídeo."
+
                                     } else {
+
                                         player.pause()
                                         player.seekTo(excerptStartMs)
                                         exportProgress = 0f
 
                                         exportJob = scope.launch {
+
                                             try {
-                                                val saved = VideoExporter.export(
+
+                                                VideoExporter.export(
                                                     context = context,
                                                     webView = web,
                                                     audioUri = audio,
@@ -825,10 +975,23 @@ private fun KMShortsApp() {
                                                     endMs = excerptEndMs,
                                                     title = songTitle,
                                                     artist = artist,
-                                                    onProgress = { value, message ->
-                                                        scope.launch(Dispatchers.Main) {
-                                                            exportProgress = value
-                                                            statusMessage = message
+
+                                                    onProgress = { value ->
+                                                        scope.launch(
+                                                            Dispatchers.Main
+                                                        ) {
+                                                            exportProgress =
+                                                                value.coerceIn(
+                                                                    0f,
+                                                                    1f
+                                                                )
+
+                                                            statusMessage =
+                                                                if (value < 0.75f) {
+                                                                    "A gerar os fotogramas do vídeo…"
+                                                                } else {
+                                                                    "A juntar a música e a finalizar o MP4…"
+                                                                }
                                                         }
                                                     }
                                                 )
@@ -836,29 +999,41 @@ private fun KMShortsApp() {
                                                 statusMessage =
                                                     "Vídeo guardado em Movies/KM Shorts."
 
-                                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                                statusMessage = "Exportação cancelada."
+                                            } catch (
+                                                e: kotlinx.coroutines.CancellationException
+                                            ) {
+
+                                                statusMessage =
+                                                    "Exportação cancelada."
+
                                                 throw e
 
                                             } catch (e: Exception) {
+
                                                 statusMessage =
                                                     "Falha na exportação: " +
-                                                    (e.message ?: "erro desconhecido.")
+                                                        (e.message
+                                                            ?: "erro desconhecido.")
+
                                             } finally {
                                                 exportJob = null
                                             }
                                         }
                                     }
                                 },
+
                                 enabled = audioUri != null &&
                                     webReady &&
                                     excerptEndMs > excerptStartMs &&
                                     lyrics.isNotEmpty(),
+
                                 modifier = Modifier.fillMaxWidth(),
+
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Purple
                                 )
                             ) {
+
                                 Icon(Icons.Default.FileDownload, null)
                                 Spacer(Modifier.width(8.dp))
                                 Text("CRIAR VÍDEO MP4")
@@ -879,7 +1054,8 @@ private fun KMShortsApp() {
 
                 StatusRow(
                     "Capa",
-                    if (coverData.isNotBlank()) "Carregada" else "Por encontrar",
+                    if (coverData.isNotBlank()) "Carregada"
+                    else "Por encontrar",
                     coverData.isNotBlank()
                 )
 
@@ -927,34 +1103,54 @@ private suspend fun searchLyrics(
     ).apply {
         connectTimeout = 12000
         readTimeout = 20000
+
         setRequestProperty(
             "User-Agent",
             "KMShorts/1.2 (https://github.com/kabanamaster2026-commits/Aplica-o-Android-para-criar-YouTube-Shorts-musicais)"
         )
+
         setRequestProperty("Accept", "application/json")
     }
 
     try {
+
         val array = JSONArray(readResponse(connection))
 
         val matches = (0 until array.length())
             .mapNotNull { array.optJSONObject(it) }
             .sortedByDescending {
-                textSimilarity(it.optString("trackName"), title) * 2.0 +
-                    textSimilarity(it.optString("artistName"), artist) +
-                    if (it.optString("syncedLyrics").isNotBlank()) 0.25 else 0.0
+
+                textSimilarity(
+                    it.optString("trackName"),
+                    title
+                ) * 2.0 +
+                    textSimilarity(
+                        it.optString("artistName"),
+                        artist
+                    ) +
+                    if (
+                        it.optString("syncedLyrics").isNotBlank()
+                    ) 0.25 else 0.0
             }
 
         for (item in matches.take(8)) {
+
             val synced = item.optString("syncedLyrics")
-                .takeIf { it.isNotBlank() && it != "null" }
+                .takeIf {
+                    it.isNotBlank() && it != "null"
+                }
 
             val plain = item.optString("plainLyrics")
-                .takeIf { it.isNotBlank() && it != "null" }
+                .takeIf {
+                    it.isNotBlank() && it != "null"
+                }
 
             val parsed = if (synced != null) {
+
                 parseLrc(synced)
+
             } else {
+
                 plain.orEmpty()
                     .lineSequence()
                     .map { it.trim() }
@@ -966,11 +1162,15 @@ private suspend fun searchLyrics(
             }
 
             if (parsed.isNotEmpty()) {
-                return@withContext LyricsData(parsed, synced != null)
+                return@withContext LyricsData(
+                    parsed,
+                    synced != null
+                )
             }
         }
 
         null
+
     } finally {
         connection.disconnect()
     }
@@ -999,26 +1199,40 @@ private suspend fun searchSingleCover(
     }
 
     val artworkUrl = try {
+
         val json = JSONObject(readResponse(connection))
+
         val results = json.optJSONArray("results")
             ?: return@withContext null
 
         val best = (0 until results.length())
             .mapNotNull { results.optJSONObject(it) }
             .maxByOrNull {
-                textSimilarity(it.optString("trackName"), title) * 2.0 +
-                    textSimilarity(it.optString("artistName"), artist)
+
+                textSimilarity(
+                    it.optString("trackName"),
+                    title
+                ) * 2.0 +
+                    textSimilarity(
+                        it.optString("artistName"),
+                        artist
+                    )
             } ?: return@withContext null
 
         val confidence =
             textSimilarity(best.optString("trackName"), title) +
                 textSimilarity(best.optString("artistName"), artist)
 
-        if (confidence < 1.0) return@withContext null
+        if (confidence < 1.0) {
+            return@withContext null
+        }
 
         best.optString("artworkUrl100")
             .takeIf { it.isNotBlank() }
-            ?.replace(Regex("\\d+x\\d+bb"), "1200x1200bb")
+            ?.replace(
+                Regex("\\d+x\\d+bb"),
+                "1200x1200bb"
+            )
 
     } finally {
         connection.disconnect()
@@ -1033,18 +1247,25 @@ private suspend fun searchSingleCover(
     }
 
     try {
+
         val bytes = imageConnection.inputStream.use { input ->
+
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(8192)
             var total = 0
 
             while (true) {
+
                 val count = input.read(buffer)
+
                 if (count < 0) break
 
                 total += count
+
                 if (total > 12 * 1024 * 1024) {
-                    throw IllegalStateException("Imagem demasiado grande.")
+                    throw IllegalStateException(
+                        "Imagem demasiado grande."
+                    )
                 }
 
                 output.write(buffer, 0, count)
@@ -1063,12 +1284,16 @@ private suspend fun searchSingleCover(
                 bytes,
                 android.util.Base64.NO_WRAP
             )
+
     } finally {
         imageConnection.disconnect()
     }
 }
 
-private fun readResponse(connection: HttpURLConnection): String {
+private fun readResponse(
+    connection: HttpURLConnection
+): String {
+
     val code = connection.responseCode
 
     val stream = if (code in 200..299) {
@@ -1083,25 +1308,41 @@ private fun readResponse(connection: HttpURLConnection): String {
         .orEmpty()
 
     if (code !in 200..299) {
-        throw IllegalStateException("HTTP $code: ${body.take(160)}")
+        throw IllegalStateException(
+            "HTTP $code: ${body.take(160)}"
+        )
     }
 
     return body
 }
 
-private fun textSimilarity(a: String, b: String): Double {
+private fun textSimilarity(
+    a: String,
+    b: String
+): Double {
+
     if (a.isBlank() || b.isBlank()) return 0.0
 
     val left = normalizeText(a)
     val right = normalizeText(b)
 
     if (left == right) return 1.0
-    if (left.contains(right) || right.contains(left)) return 0.8
 
-    val aWords = left.split(" ").filter { it.isNotBlank() }.toSet()
-    val bWords = right.split(" ").filter { it.isNotBlank() }.toSet()
+    if (left.contains(right) || right.contains(left)) {
+        return 0.8
+    }
 
-    if (aWords.isEmpty() || bWords.isEmpty()) return 0.0
+    val aWords = left.split(" ")
+        .filter { it.isNotBlank() }
+        .toSet()
+
+    val bWords = right.split(" ")
+        .filter { it.isNotBlank() }
+        .toSet()
+
+    if (aWords.isEmpty() || bWords.isEmpty()) {
+        return 0.0
+    }
 
     return aWords.intersect(bWords).size.toDouble() /
         aWords.union(bWords).size
@@ -1121,33 +1362,43 @@ private fun readMetadata(
     context: Context,
     uri: Uri
 ): TrackMetadata {
+
     val retriever = MediaMetadataRetriever()
 
     return try {
+
         retriever.setDataSource(context, uri)
 
         TrackMetadata(
             retriever.extractMetadata(
                 MediaMetadataRetriever.METADATA_KEY_TITLE
             ).orEmpty(),
+
             retriever.extractMetadata(
                 MediaMetadataRetriever.METADATA_KEY_ARTIST
             ).orEmpty(),
+
             retriever.extractMetadata(
                 MediaMetadataRetriever.METADATA_KEY_ALBUM
             ).orEmpty()
         )
+
     } catch (_: Exception) {
+
         TrackMetadata("", "", "")
+
     } finally {
+
         try {
             retriever.release()
-        } catch (_: Exception) { }
+        } catch (_: Exception) {
+        }
     }
 }
 
 @Composable
 private fun SectionTitle(value: String) {
+
     Text(
         value,
         color = Muted,
@@ -1164,6 +1415,7 @@ private fun ImportButton(
     label: String,
     onClick: () -> Unit
 ) {
+
     OutlinedButton(
         onClick = onClick,
         modifier = modifier.height(62.dp),
@@ -1173,13 +1425,25 @@ private fun ImportButton(
             contentColor = LightPurple
         )
     ) {
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(icon, null, modifier = Modifier.size(19.dp))
+
+            Icon(
+                icon,
+                null,
+                modifier = Modifier.size(19.dp)
+            )
+
             Spacer(Modifier.height(3.dp))
-            Text(label, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+
+            Text(
+                label,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
@@ -1190,14 +1454,22 @@ private fun StatusRow(
     value: String,
     ready: Boolean
 ) {
+
     Row(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Color.White, fontSize = 12.sp)
+
+        Text(
+            label,
+            color = Color.White,
+            fontSize = 12.sp
+        )
+
         Spacer(Modifier.weight(1f))
+
         Text(
             value,
             color = if (ready) LightPurple else Muted,
@@ -1218,7 +1490,10 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = LightPurple
 )
 
-private fun parseLrc(content: String): List<LyricLine> {
+private fun parseLrc(
+    content: String
+): List<LyricLine> {
+
     val pattern = Regex(
         """\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]"""
     )
@@ -1226,15 +1501,23 @@ private fun parseLrc(content: String): List<LyricLine> {
     val result = mutableListOf<LyricLine>()
 
     content.lineSequence().forEach { line ->
+
         val matches = pattern.findAll(line).toList()
 
         if (matches.isNotEmpty()) {
+
             val text = line.replace(pattern, "").trim()
 
             if (text.isNotBlank()) {
+
                 matches.forEach { match ->
-                    val minutes = match.groupValues[1].toLong()
-                    val seconds = match.groupValues[2].toLong()
+
+                    val minutes =
+                        match.groupValues[1].toLong()
+
+                    val seconds =
+                        match.groupValues[2].toLong()
+
                     val fraction = match.groupValues[3]
                         .padEnd(3, '0')
                         .take(3)
@@ -1258,6 +1541,7 @@ private fun parseLrc(content: String): List<LyricLine> {
 }
 
 private fun parseTime(value: String): Long? {
+
     val match = Regex(
         """^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$"""
     ).matchEntire(value.trim()) ?: return null
@@ -1266,8 +1550,11 @@ private fun parseTime(value: String): Long? {
         .takeIf { it.isNotBlank() }
         ?.toLongOrNull() ?: 0L
 
-    val minutes = match.groupValues[2].toLongOrNull() ?: return null
-    val seconds = match.groupValues[3].toLongOrNull() ?: return null
+    val minutes =
+        match.groupValues[2].toLongOrNull() ?: return null
+
+    val seconds =
+        match.groupValues[3].toLongOrNull() ?: return null
 
     val millis = match.groupValues[4]
         .padEnd(3, '0')
@@ -1275,7 +1562,9 @@ private fun parseTime(value: String): Long? {
         .ifBlank { "0" }
         .toLongOrNull() ?: 0L
 
-    if (seconds > 59 || (hours > 0 && minutes > 59)) return null
+    if (seconds > 59 || (hours > 0 && minutes > 59)) {
+        return null
+    }
 
     return hours * 3600000L +
         minutes * 60000L +
@@ -1284,6 +1573,7 @@ private fun parseTime(value: String): Long? {
 }
 
 private fun formatTime(ms: Long): String {
+
     val value = ms.coerceAtLeast(0L)
 
     return String.format(
@@ -1299,6 +1589,7 @@ private fun displayName(
     context: Context,
     uri: Uri
 ): String {
+
     var name = "Música"
 
     context.contentResolver.query(
@@ -1308,10 +1599,13 @@ private fun displayName(
         null,
         null
     )?.use { cursor ->
+
         if (cursor.moveToFirst()) {
+
             val index = cursor.getColumnIndex(
                 OpenableColumns.DISPLAY_NAME
             )
+
             if (index >= 0) {
                 name = cursor.getString(index) ?: name
             }
