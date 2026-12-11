@@ -1,8 +1,10 @@
-
 package com.kabanamaster.km_shorts.km_shorts
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -24,8 +26,10 @@ import androidx.media3.transformer.Transformer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.FileInputStream
+import java.nio.ByteBuffer
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.ceil
@@ -53,7 +57,10 @@ object VideoExporter {
         }
 
         val durationMs = endMs - startMs
-        val frameCount = ceil(durationMs / 1000.0 * FPS).toInt()
+        val frameCount = ceil(
+            durationMs / 1000.0 * FPS
+        ).toInt().coerceAtLeast(1)
+
         val tempVideo = File(
             context.cacheDir,
             "km_video_${System.currentTimeMillis()}.mp4"
@@ -85,7 +92,14 @@ object VideoExporter {
                 onProgress = onProgress
             )
 
-            saveToGallery(context, finalFile, title, artist)
+            onProgress(0.98f)
+
+            saveToGallery(
+                context,
+                finalFile,
+                title,
+                artist
+            )
 
         } finally {
             tempVideo.delete()
@@ -93,13 +107,17 @@ object VideoExporter {
         }
     }
 
-    private fun renderVideo(
+    private suspend fun renderVideo(
         webView: WebView,
         outputFile: File,
         frameCount: Int,
         durationMs: Long,
         onProgress: (Float) -> Unit
     ) {
+        require(webView.width > 0 && webView.height > 0) {
+            "A pré-visualização não tem dimensões válidas."
+        }
+
         val format = MediaFormat.createVideoFormat(
             MediaFormat.MIMETYPE_VIDEO_AVC,
             WIDTH,
@@ -107,7 +125,7 @@ object VideoExporter {
         ).apply {
             setInteger(
                 MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+                MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
             )
             setInteger(MediaFormat.KEY_BIT_RATE, BITRATE)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
@@ -118,103 +136,144 @@ object VideoExporter {
             MediaFormat.MIMETYPE_VIDEO_AVC
         )
 
-        encoder.configure(
-            format,
-            null,
-            null,
-            MediaCodec.CONFIGURE_FLAG_ENCODE
-        )
-        encoder.start()
-
         var muxer: MediaMuxer? = null
         var muxerStarted = false
         var videoTrack = -1
+        var inputFinished = false
+
+        val bufferInfo = MediaCodec.BufferInfo()
+
+        val bitmap = Bitmap.createBitmap(
+            WIDTH,
+            HEIGHT,
+            Bitmap.Config.ARGB_8888
+        )
+
+        val canvas = Canvas(bitmap)
 
         try {
+            encoder.configure(
+                format,
+                null,
+                null,
+                MediaCodec.CONFIGURE_FLAG_ENCODE
+            )
+
+            encoder.start()
+
             muxer = MediaMuxer(
                 outputFile.absolutePath,
                 MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
             )
 
-            val bufferInfo = MediaCodec.BufferInfo()
+            val sourceWidth = webView.width
+            val sourceHeight = webView.height
 
-            val bitmap = android.graphics.Bitmap.createBitmap(
-                WIDTH,
-                HEIGHT,
-                android.graphics.Bitmap.Config.ARGB_8888
-            )
+            val scaleX = WIDTH.toFloat() / sourceWidth
+            val scaleY = HEIGHT.toFloat() / sourceHeight
 
-            val canvas = android.graphics.Canvas(bitmap)
+            val frameDurationUs = 1_000_000L / FPS
 
             for (frame in 0 until frameCount) {
+
                 val timeSeconds = frame.toDouble() / FPS
 
-                webView.evaluateJavascript(
-                    "window.kmRenderFrame($timeSeconds);",
-                    null
+                renderWebFrame(
+                    webView,
+                    timeSeconds
                 )
 
+                bitmap.eraseColor(Color.BLACK)
+
+                canvas.save()
+                canvas.scale(scaleX, scaleY)
                 webView.draw(canvas)
+                canvas.restore()
 
-                val inputIndex = encoder.dequeueInputBuffer(10_000)
+                val yuv = bitmapToNV12(bitmap)
 
-                if (inputIndex >= 0) {
-                    val inputBuffer = encoder.getInputBuffer(inputIndex)
-                        ?: throw IllegalStateException(
-                            "Buffer de vídeo indisponível."
-                        )
+                var inputIndex = -1
 
-                    inputBuffer.clear()
+                while (inputIndex < 0) {
+                    inputIndex = encoder.dequeueInputBuffer(10_000)
 
-                    val yuv = bitmapToNV12(bitmap)
-                    inputBuffer.put(yuv)
-
-                    val presentationTimeUs =
-                        frame * 1_000_000L / FPS
-
-                    encoder.queueInputBuffer(
-                        inputIndex,
-                        0,
-                        yuv.size,
-                        presentationTimeUs,
-                        0
+                    drainEncoder(
+                        encoder,
+                        muxer,
+                        bufferInfo,
+                        onFormatChanged = { track ->
+                            videoTrack = track
+                            muxerStarted = true
+                        },
+                        muxerStarted = muxerStarted,
+                        trackIndex = videoTrack
                     )
                 }
 
+                val inputBuffer = encoder.getInputBuffer(inputIndex)
+                    ?: throw IllegalStateException(
+                        "Buffer de vídeo indisponível."
+                    )
+
+                inputBuffer.clear()
+
+                if (yuv.size > inputBuffer.capacity()) {
+                    throw IllegalStateException(
+                        "O buffer do codificador é demasiado pequeno."
+                    )
+                }
+
+                inputBuffer.put(yuv)
+
+                encoder.queueInputBuffer(
+                    inputIndex,
+                    0,
+                    yuv.size,
+                    frame * frameDurationUs,
+                    0
+                )
+
                 drainEncoder(
-                    encoder = encoder,
-                    muxer = muxer!!,
-                    bufferInfo = bufferInfo,
-                    muxerStarted = muxerStarted,
+                    encoder,
+                    muxer,
+                    bufferInfo,
                     onFormatChanged = { track ->
                         videoTrack = track
                         muxerStarted = true
-                    }
+                    },
+                    muxerStarted = muxerStarted,
+                    trackIndex = videoTrack
                 )
 
                 if (frame % 3 == 0) {
                     onProgress(
                         0.05f + 0.65f *
-                            (frame.toFloat() / frameCount.coerceAtLeast(1))
+                            (frame.toFloat() /
+                                frameCount.coerceAtLeast(1))
                     )
                 }
             }
 
-            val endInputIndex = encoder.dequeueInputBuffer(10_000)
+            var endIndex = -1
 
-            if (endInputIndex >= 0) {
-                encoder.queueInputBuffer(
-                    endInputIndex,
-                    0,
-                    0,
-                    durationMs * 1000L,
-                    MediaCodec.BUFFER_FLAG_END_OF_STREAM
-                )
+            while (endIndex < 0) {
+                endIndex = encoder.dequeueInputBuffer(10_000)
             }
+
+            encoder.queueInputBuffer(
+                endIndex,
+                0,
+                0,
+                durationMs * 1000L,
+                MediaCodec.BUFFER_FLAG_END_OF_STREAM
+            )
+
+            inputFinished = true
 
             var finished = false
 
             while (!finished) {
+
                 val outputIndex = encoder.dequeueOutputBuffer(
                     bufferInfo,
                     10_000
@@ -222,16 +281,19 @@ object VideoExporter {
 
                 when {
                     outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+
                         if (!muxerStarted) {
-                            videoTrack = muxer!!.addTrack(
+                            videoTrack = muxer.addTrack(
                                 encoder.outputFormat
                             )
-                            muxer!!.start()
+
+                            muxer.start()
                             muxerStarted = true
                         }
                     }
 
                     outputIndex >= 0 -> {
+
                         val outputBuffer =
                             encoder.getOutputBuffer(outputIndex)
 
@@ -245,7 +307,7 @@ object VideoExporter {
                                 bufferInfo.offset + bufferInfo.size
                             )
 
-                            muxer!!.writeSampleData(
+                            muxer.writeSampleData(
                                 videoTrack,
                                 outputBuffer,
                                 bufferInfo
@@ -254,7 +316,7 @@ object VideoExporter {
 
                         if (
                             bufferInfo.flags and
-                            MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         ) {
                             finished = true
                         }
@@ -267,16 +329,31 @@ object VideoExporter {
                 }
             }
 
-            bitmap.recycle()
+            if (!muxerStarted) {
+                throw IllegalStateException(
+                    "O codificador não iniciou a faixa de vídeo."
+                )
+            }
+
             onProgress(0.72f)
 
         } finally {
+
+            bitmap.recycle()
+
             try {
-                encoder.stop()
+                if (inputFinished) {
+                    encoder.stop()
+                } else {
+                    encoder.stop()
+                }
             } catch (_: Exception) {
             }
 
-            encoder.release()
+            try {
+                encoder.release()
+            } catch (_: Exception) {
+            }
 
             if (muxerStarted) {
                 try {
@@ -285,7 +362,58 @@ object VideoExporter {
                 }
             }
 
-            muxer?.release()
+            try {
+                muxer?.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private suspend fun renderWebFrame(
+        webView: WebView,
+        seconds: Double
+    ) {
+        withTimeout(5000L) {
+            suspendCancellableCoroutine<Unit> { continuation ->
+
+                webView.evaluateJavascript(
+                    """
+                    (function() {
+                        if (typeof window.kmRenderFrame !== 'function') {
+                            return 'KM_RENDER_FUNCTION_MISSING';
+                        }
+
+                        window.kmRenderFrame($seconds);
+
+                        return 'KM_FRAME_UPDATED';
+                    })();
+                    """.trimIndent()
+                ) { result ->
+
+                    if (!continuation.isActive) return@evaluateJavascript
+
+                    if (
+                        result == "\"KM_FRAME_UPDATED\"" ||
+                        result == "null"
+                    ) {
+                        webView.post {
+                            webView.invalidate()
+
+                            webView.post {
+                                if (continuation.isActive) {
+                                    continuation.resume(Unit)
+                                }
+                            }
+                        }
+                    } else {
+                        continuation.resumeWithException(
+                            IllegalStateException(
+                                "O HTML não conseguiu atualizar o fotograma: $result"
+                            )
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -293,53 +421,76 @@ object VideoExporter {
         encoder: MediaCodec,
         muxer: MediaMuxer,
         bufferInfo: MediaCodec.BufferInfo,
+        onFormatChanged: (Int) -> Unit,
         muxerStarted: Boolean,
-        onFormatChanged: (Int) -> Unit
+        trackIndex: Int
     ) {
-        val outputIndex = encoder.dequeueOutputBuffer(
-            bufferInfo,
-            0
-        )
+        while (true) {
 
-        when {
-            outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                val track = muxer.addTrack(encoder.outputFormat)
-                muxer.start()
-                onFormatChanged(track)
-            }
+            val outputIndex = encoder.dequeueOutputBuffer(
+                bufferInfo,
+                0
+            )
 
-            outputIndex >= 0 -> {
-                val outputBuffer =
-                    encoder.getOutputBuffer(outputIndex)
-
-                if (
-                    bufferInfo.size > 0 &&
-                    outputBuffer != null &&
-                    muxerStarted
-                ) {
-                    outputBuffer.position(bufferInfo.offset)
-                    outputBuffer.limit(
-                        bufferInfo.offset + bufferInfo.size
-                    )
-
-                    muxer.writeSampleData(
-                        0,
-                        outputBuffer,
-                        bufferInfo
-                    )
+            when {
+                outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                    return
                 }
 
-                encoder.releaseOutputBuffer(
-                    outputIndex,
-                    false
-                )
+                outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+
+                    if (!muxerStarted) {
+                        val track = muxer.addTrack(
+                            encoder.outputFormat
+                        )
+
+                        muxer.start()
+                        onFormatChanged(track)
+                    }
+                }
+
+                outputIndex >= 0 -> {
+
+                    val outputBuffer =
+                        encoder.getOutputBuffer(outputIndex)
+
+                    if (
+                        bufferInfo.size > 0 &&
+                        outputBuffer != null &&
+                        muxerStarted &&
+                        trackIndex >= 0
+                    ) {
+                        outputBuffer.position(bufferInfo.offset)
+                        outputBuffer.limit(
+                            bufferInfo.offset + bufferInfo.size
+                        )
+
+                        muxer.writeSampleData(
+                            trackIndex,
+                            outputBuffer,
+                            bufferInfo
+                        )
+                    }
+
+                    val endOfStream =
+                        bufferInfo.flags and
+                            MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+
+                    encoder.releaseOutputBuffer(
+                        outputIndex,
+                        false
+                    )
+
+                    if (endOfStream) return
+                }
             }
         }
     }
 
     private fun bitmapToNV12(
-        bitmap: android.graphics.Bitmap
+        bitmap: Bitmap
     ): ByteArray {
+
         val width = bitmap.width
         val height = bitmap.height
 
@@ -362,26 +513,28 @@ object VideoExporter {
 
         for (row in 0 until height) {
             for (col in 0 until width) {
+
                 val pixel = argb[row * width + col]
 
-                val r = android.graphics.Color.red(pixel)
-                val g = android.graphics.Color.green(pixel)
-                val b = android.graphics.Color.blue(pixel)
+                val r = Color.red(pixel)
+                val g = Color.green(pixel)
+                val b = Color.blue(pixel)
 
                 val y = (
                     (66 * r + 129 * g + 25 * b + 128) shr 8
-                    ) + 16
+                ) + 16
 
                 yuv[yIndex++] = y.coerceIn(0, 255).toByte()
 
                 if (row % 2 == 0 && col % 2 == 0) {
+
                     val u = (
                         (-38 * r - 74 * g + 112 * b + 128) shr 8
-                        ) + 128
+                    ) + 128
 
                     val v = (
                         (112 * r - 94 * g - 18 * b + 128) shr 8
-                        ) + 128
+                    ) + 128
 
                     yuv[uvIndex++] = u.coerceIn(0, 255).toByte()
                     yuv[uvIndex++] = v.coerceIn(0, 255).toByte()
@@ -424,13 +577,11 @@ object VideoExporter {
                 .setRemoveVideo(true)
                 .build()
 
-            // Sequência de vídeo sem áudio.
             val videoSequence =
                 EditedMediaItemSequence.withVideoFrom(
                     listOf(videoItem)
                 )
 
-            // Sequência de áudio sem vídeo.
             val audioSequence =
                 EditedMediaItemSequence.withAudioFrom(
                     listOf(audioItem)
@@ -487,7 +638,9 @@ object VideoExporter {
         title: String,
         artist: String
     ): Uri {
+
         val values = ContentValues().apply {
+
             put(
                 MediaStore.Video.Media.DISPLAY_NAME,
                 safeFileName("$title - $artist - lyrics") + ".mp4"
@@ -499,6 +652,7 @@ object VideoExporter {
             )
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+
                 put(
                     MediaStore.Video.Media.RELATIVE_PATH,
                     Environment.DIRECTORY_MOVIES + "/KM Shorts"
@@ -528,15 +682,19 @@ object VideoExporter {
         )
 
         try {
+
             context.contentResolver.openOutputStream(uri)?.use { output ->
+
                 FileInputStream(file).use { input ->
                     input.copyTo(output)
                 }
+
             } ?: throw IllegalStateException(
                 "Não foi possível abrir o destino do vídeo."
             )
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+
                 val completed = ContentValues().apply {
                     put(MediaStore.Video.Media.IS_PENDING, 0)
                 }
@@ -552,12 +710,14 @@ object VideoExporter {
             return uri
 
         } catch (error: Exception) {
+
             context.contentResolver.delete(uri, null, null)
             throw error
         }
     }
 
     private fun safeFileName(value: String): String {
+
         return value
             .replace(Regex("[\\\\/:*?\"<>|]"), "")
             .replace(Regex("\\s+"), " ")
