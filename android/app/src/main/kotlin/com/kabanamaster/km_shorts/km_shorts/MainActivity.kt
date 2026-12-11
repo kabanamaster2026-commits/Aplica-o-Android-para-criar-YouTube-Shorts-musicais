@@ -356,27 +356,27 @@ private fun KMEditor() {
         endMs > startMs &&
         !isExporting
 
-    // INTERFACE DO EDITOR
+    // INTERFACE DO EDITOR - DISPOSIÇÃO VERTICAL
 
     Surface(
         Modifier.fillMaxSize(),
         color = Color(0xFF09090D)
     ) {
 
-        Row(
+        Column(
             Modifier
                 .fillMaxSize()
                 .padding(12.dp),
 
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
 
             // PRÉ-VISUALIZAÇÃO HTML
 
             Column(
                 Modifier
-                    .weight(0.82f)
-                    .fillMaxHeight(),
+                    .fillMaxWidth()
+                    .weight(0.88f),
 
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
@@ -456,8 +456,8 @@ private fun KMEditor() {
 
             Column(
                 Modifier
-                    .weight(1.18f)
-                    .fillMaxHeight()
+                    .fillMaxWidth()
+                    .weight(1.12f)
                     .verticalScroll(rememberScrollState()),
 
                 verticalArrangement = Arrangement.spacedBy(9.dp)
