@@ -18,7 +18,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            assets.srcDir(rootProject.file("assets"))
+            assets.srcDir(rootProject.file("../assets"))
         }
     }
 
