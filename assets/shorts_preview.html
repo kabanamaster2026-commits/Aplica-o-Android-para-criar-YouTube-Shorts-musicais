@@ -1,9 +1,12 @@
+
 <!DOCTYPE html>
 <html lang="pt-PT">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
 <title>KM Shorts</title>
+
 <style>
 :root {
   --c1: #8754c7;
@@ -12,20 +15,31 @@
   --bg: #050509;
 }
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
 
 html, body {
-  width: 100%; height: 100%; overflow: hidden;
-  background: var(--bg); color: #fff;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: #fff;
   font-family: "Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 .stage {
-  position: relative; width: 100%; height: 100%; overflow: hidden;
-  container-type: inline-size; isolation: isolate; background: var(--bg);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--bg);
+  container-type: inline-size;
 }
-
-/* FUNDO: CAPA DO SINGLE, ESCURA E COM MOVIMENTO SUBTIL */
 
 .background-cover {
   position: absolute;
@@ -48,8 +62,6 @@ html, body {
   background: #050509;
   opacity: .08;
 }
-
-/* LUZES DE COR SUAVES */
 
 .blob {
   position: absolute;
@@ -99,8 +111,6 @@ html, body {
   pointer-events: none;
 }
 
-/* SOMBRA PARA MANTER AS LETRAS LEGÍVEIS */
-
 .shade {
   position: absolute;
   inset: 0;
@@ -113,8 +123,6 @@ html, body {
     rgba(0,0,0,.46)
   );
 }
-
-/* PARTÍCULAS */
 
 .particles {
   position: absolute;
@@ -141,8 +149,6 @@ html, body {
 .particle:nth-child(4) { left: 88%; top: 70%; }
 .particle:nth-child(5) { left: 50%; top: 12%; }
 .particle:nth-child(6) { left: 65%; top: 85%; }
-
-/* CABEÇALHO: DISCO + TÍTULO + ARTISTA */
 
 .top {
   position: absolute;
@@ -192,9 +198,13 @@ html, body {
   background: #08080d;
   border: 1px solid rgba(255,255,255,.3);
   box-shadow: 0 0 2cqw rgba(0,0,0,.6);
+  z-index: 2;
 }
 
-.meta { flex: 1; min-width: 0; }
+.meta {
+  flex: 1;
+  min-width: 0;
+}
 
 h1 {
   font-size: 5.35cqw;
@@ -228,8 +238,6 @@ h1 {
   background: linear-gradient(90deg, var(--c3), #fff);
   box-shadow: 0 0 2cqw rgba(255,255,255,.4);
 }
-
-/* LETRAS: ESTILO ORIGINAL, SEM ALTERAÇÕES */
 
 .lyr {
   position: absolute;
@@ -276,8 +284,6 @@ h1 {
   transform: scale(.92);
 }
 
-/* CARTÃO FINAL */
-
 .intro-card {
   position: absolute;
   inset: 0;
@@ -296,8 +302,6 @@ h1 {
               transform 1s cubic-bezier(.2,.8,.2,1),
               visibility 0s linear .9s;
 }
-
-/* DISCO DE VINIL DO ECRÃ FINAL */
 
 .intro-cover {
   position: relative;
@@ -357,8 +361,6 @@ h1 {
   overflow-wrap: anywhere;
 }
 
-/* GUIAS DE ÁREA SEGURA */
-
 .ghost {
   position: absolute;
   inset: 0;
@@ -367,7 +369,9 @@ h1 {
   opacity: .6;
 }
 
-.ghost.off { display: none; }
+.ghost.off {
+  display: none;
+}
 
 .ghost i {
   position: absolute;
@@ -379,8 +383,6 @@ h1 {
 .g-side { right: 2cqw; bottom: 40cqw; width: 11cqw; height: 62cqw; border-radius: 6cqw; }
 .g-bot { left: 4cqw; right: 18cqw; bottom: 5cqw; height: 34cqw; border-radius: 3cqw; }
 
-/* EXPORTAÇÃO: MOVIMENTOS CONTROLADOS PELO TEMPO */
-
 .stage.rendering *,
 .stage.rendering *::before,
 .stage.rendering *::after {
@@ -390,9 +392,10 @@ h1 {
 }
 </style>
 </head>
-<body>
 
+<body>
 <main class="stage paused" id="stage">
+
   <div class="background-cover" id="backgroundCover"></div>
   <div class="blob b1" id="blob1"></div>
   <div class="blob b2" id="blob2"></div>
@@ -434,16 +437,13 @@ h1 {
     <i class="g-side"></i>
     <i class="g-bot"></i>
   </div>
+
 </main>
 
 <script>
 "use strict";
 
-/*
- * API PÚBLICA MANTIDA PARA A APLICAÇÃO:
- * kmSetData(data), kmSetPlayback(seconds,isPlaying),
- * kmRenderFrame(seconds), kmToggleGhost() e kmReset().
- */
+/* API pública utilizada pela aplicação Android. */
 
 var L = [];
 var END = 1;
@@ -489,8 +489,6 @@ function getEndingProgress(seconds) {
   return smooth((seconds - start) / Math.max(.01, END - start));
 }
 
-/* CONSTRUIR AS LINHAS DA LETRA */
-
 function renderLines() {
   lines.innerHTML = "";
 
@@ -504,8 +502,6 @@ function renderLines() {
   idx = -1;
 }
 
-/* ENCONTRAR A LINHA ATIVA */
-
 function findActiveLine(seconds) {
   var active = -1;
 
@@ -518,8 +514,6 @@ function findActiveLine(seconds) {
 
   return active;
 }
-
-/* POSIÇÃO DAS LETRAS */
 
 function getLineOffset(index) {
   var el = lines.children[index];
@@ -555,8 +549,6 @@ function updateLyricsPosition(active, seconds) {
   lines.style.transform = "translateY(" + offset + "px)";
 }
 
-/* ANIMAÇÃO DAS LETRAS EM CADA FRAME */
-
 function renderLyricsFrame(seconds) {
   var active = findActiveLine(seconds);
   idx = active;
@@ -570,7 +562,6 @@ function renderLyricsFrame(seconds) {
       el.className = "l";
     }
 
-    /* O CSS original controla cor, tamanho e destaque das letras. */
     el.style.opacity = "";
     el.style.transform = "";
     el.style.color = "";
@@ -583,8 +574,6 @@ function updateProgress(seconds) {
   var progress = clamp01(seconds / Math.max(END, .001));
   $("prog").style.width = (progress * 100) + "%";
 }
-
-/* EXTRAIR AS CORES DA CAPA */
 
 function extractCoverColors(image) {
   try {
@@ -613,12 +602,7 @@ function extractCoverColors(image) {
       var key = (r >> 5) + "," + (g >> 5) + "," + (b >> 5);
 
       if (!buckets[key]) {
-        buckets[key] = {
-          count: 0,
-          r: 0,
-          g: 0,
-          b: 0
-        };
+        buckets[key] = { count: 0, r: 0, g: 0, b: 0 };
       }
 
       buckets[key].count++;
@@ -670,7 +654,11 @@ function extractCoverColors(image) {
   }
 }
 
-/* CARREGAR A CAPA NO DISCO, CARTÃO FINAL E FUNDO */
+/*
+ * CORREÇÃO DA CAPA:
+ * Criar imagens novas e atribuir explicitamente o src.
+ * Não utilizar cloneNode(false) para imagens carregadas.
+ */
 
 function setCover(dataUrl, callback) {
   $("disc").innerHTML = "";
@@ -687,8 +675,11 @@ function setCover(dataUrl, callback) {
   image.onload = function() {
     extractCoverColors(image);
 
-    var discImage = image.cloneNode(false);
-    var cardImage = image.cloneNode(false);
+    var discImage = document.createElement("img");
+    var cardImage = document.createElement("img");
+
+    discImage.src = dataUrl;
+    cardImage.src = dataUrl;
 
     discImage.alt = "Capa do álbum";
     cardImage.alt = "Capa do álbum";
@@ -697,7 +688,7 @@ function setCover(dataUrl, callback) {
     $("introCover").appendChild(cardImage);
 
     $("backgroundCover").style.backgroundImage =
-      'url("' + dataUrl + '")';
+      'url("' + dataUrl.replace(/"/g, "%22") + '")';
 
     if (callback) callback();
   };
@@ -711,24 +702,13 @@ function setCover(dataUrl, callback) {
   image.src = dataUrl;
 }
 
-/* RENDERIZAÇÃO COMPLETA E CONTROLADA PELO TEMPO */
-
 function renderAt(seconds) {
   t = clamp(Number(seconds) || 0, 0, END);
 
   var ending = getEndingProgress(t);
-  var fade = ending;
-
-  /* Disco do cabeçalho */
 
   $("disc").style.transform =
     "rotate(" + (t * 360 / 16) + "deg)";
-
-  /*
-   * FUNDO ANIMADO:
-   * Movimento muito subtil da própria capa.
-   * Mantém a imagem escura e desfocada.
-   */
 
   var bg = alternateProgress(t, 26);
 
@@ -736,8 +716,6 @@ function renderAt(seconds) {
     "scale(" + (1.20 + .035 * bg) + ") translate(" +
     (-1.5 + 3 * bg) + "cqw," +
     (.8 - 1.6 * bg) + "cqw)";
-
-  /* Movimentos das luzes */
 
   var p1 = alternateProgress(t, 15);
   var p2 = alternateProgress(t, 19);
@@ -760,10 +738,7 @@ function renderAt(seconds) {
   $("lightRing").style.transform =
     "scale(" + (1 + .16 * ring) + ")";
 
-  $("lightRing").style.opacity =
-    String(1 - .6 * ring);
-
-  /* Partículas */
+  $("lightRing").style.opacity = String(1 - .6 * ring);
 
   var delays = [2, 5, 3, 6, 1, 4];
 
@@ -774,24 +749,19 @@ function renderAt(seconds) {
       "translateY(" + (-5 * progress) + "cqw) scale(" +
       (1 + .7 * progress) + ")";
 
-    element.style.opacity =
-      String(.16 + .22 * progress);
+    element.style.opacity = String(.16 + .22 * progress);
   });
 
-  /* Desaparecimento progressivo do cabeçalho e das letras */
-
-  $("top").style.opacity = String(1 - fade);
+  $("top").style.opacity = String(1 - ending);
 
   $("top").style.transform =
-    "translateY(" + (-5 * fade) + "cqw) scale(" +
-    (1 - .025 * fade) + ")";
+    "translateY(" + (-5 * ending) + "cqw) scale(" +
+    (1 - .025 * ending) + ")";
 
-  $("lyr").style.opacity = String(1 - fade);
+  $("lyr").style.opacity = String(1 - ending);
 
   $("lyr").style.transform =
-    "translateY(" + (-5 * fade) + "cqw)";
-
-  /* Cartão final */
+    "translateY(" + (-5 * ending) + "cqw)";
 
   $("introCard").style.visibility =
     ending > 0 ? "visible" : "hidden";
@@ -802,14 +772,10 @@ function renderAt(seconds) {
     "translateY(" + (5 * (1 - ending)) + "cqw) scale(" +
     (.96 + .04 * ending) + ")";
 
-  /*
-   * ROTAÇÃO DO DISCO FINAL:
-   * Uma volta completa a cada 32 segundos.
-   * A rotação acompanha o tempo do vídeo e da exportação.
-   */
-
   $("introCover").style.transform =
-    "rotate(" + (Math.max(0, t - getEndingStart()) * 360 / 32) + "deg)";
+    "rotate(" +
+    (Math.max(0, t - getEndingStart()) * 360 / 32) +
+    "deg)";
 
   renderLyricsFrame(t);
   updateProgress(t);
@@ -817,7 +783,7 @@ function renderAt(seconds) {
   return true;
 }
 
-/* SINAL DE PRONTIDÃO PARA A EXPORTAÇÃO */
+/* FUNÇÃO PRINCIPAL CHAMADA PELO ANDROID */
 
 window.kmDataReady = false;
 
@@ -859,8 +825,6 @@ window.kmSetData = function(data) {
   });
 };
 
-/* LIMPAR ESTILOS DINÂMICOS */
-
 function clearRenderStyles() {
   [
     "disc",
@@ -893,20 +857,15 @@ function clearRenderStyles() {
   lines.style.transform = "";
 }
 
-/* API DE REPRODUÇÃO */
-
 window.kmSetPlayback = function(seconds, isPlaying) {
   stage.classList.remove("rendering");
   clearRenderStyles();
 
   playing = !!isPlaying;
-
   stage.classList.toggle("paused", !playing);
 
   renderAt(seconds);
 };
-
-/* API DE EXPORTAÇÃO: CADA FRAME DO MP4 */
 
 window.kmRenderFrame = function(seconds) {
   stage.classList.add("rendering");
@@ -914,13 +873,9 @@ window.kmRenderFrame = function(seconds) {
   return true;
 };
 
-/* GUIAS DE ÁREA SEGURA */
-
 window.kmToggleGhost = function() {
   $("ghost").classList.toggle("off");
 };
-
-/* REINICIAR */
 
 window.kmReset = function() {
   t = 0;
@@ -929,11 +884,19 @@ window.kmReset = function() {
   stage.classList.remove("rendering", "ending");
 
   clearRenderStyles();
-
   stage.classList.add("paused");
 
   renderAt(0);
 };
+
+/* INICIALIZAÇÃO IMEDIATA DA PRÉ-VISUALIZAÇÃO */
+
+document.addEventListener("DOMContentLoaded", function() {
+  renderLines();
+  renderAt(0);
+  window.kmDataReady = true;
+});
+
 </script>
 </body>
 </html>
