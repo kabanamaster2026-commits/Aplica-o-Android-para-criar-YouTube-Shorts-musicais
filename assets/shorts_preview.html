@@ -303,11 +303,15 @@ h1 {
   width: 60cqw;
   height: 60cqw;
   overflow: hidden;
-  border-radius: 9cqw;
+  border-radius: 50%;
   background: linear-gradient(135deg,var(--c1),var(--c2));
+  border: 1px solid rgba(255,255,255,.16);
   box-shadow: 0 5cqw 18cqw rgba(0,0,0,.65),
               0 0 0 1px rgba(255,255,255,.14),
-              0 0 12cqw rgba(174,112,255,.15);
+              0 0 12cqw rgba(174,112,255,.15),
+              inset 0 0 0 1.2cqw rgba(0,0,0,.16);
+  transform-origin: center;
+  will-change: transform;
 }
 
 .intro-cover img {
@@ -315,6 +319,22 @@ h1 {
   height: 100%;
   display: block;
   object-fit: cover;
+  border-radius: 50%;
+}
+
+.intro-cover::after {
+  content: "";
+  position: absolute;
+  width: 6cqw;
+  height: 6cqw;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%,-50%);
+  border-radius: 50%;
+  background: #08080d;
+  border: 1px solid rgba(255,255,255,.34);
+  box-shadow: 0 0 2cqw rgba(0,0,0,.65);
+  pointer-events: none;
 }
 
 .intro-title {
