@@ -443,7 +443,15 @@ h1 {
 <script>
 "use strict";
 
-/* API pública utilizada pela aplicação Android. */
+/*
+ * KM SHORTS
+ * Interface pública para comunicação com Android WebView.
+ *
+ * Estados:
+ * kmPageReady = o HTML terminou de inicializar.
+ * kmDataReady = os dados enviados pelo Android foram processados.
+ * kmCoverReady = a capa terminou de carregar (ou não foi fornecida).
+ */
 
 var L = [];
 var END = 1;
@@ -451,6 +459,13 @@ var t = 0;
 var playing = false;
 var idx = -1;
 var ENDING_DURATION = 3.2;
+var dataVersion = 0;
+var frameVersion = 0;
+
+window.kmPageReady = false;
+window.kmDataReady = false;
+window.kmCoverReady = false;
+window.kmLastError = "";
 
 var $ = function(id) {
   return document.getElementById(id);
@@ -459,6 +474,27 @@ var $ = function(id) {
 var lines = $("lines");
 var stage = $("stage");
 var particles = document.querySelectorAll(".particle");
+
+function reportError(message, error) {
+  window.kmLastError = String(message || "Erro desconhecido");
+
+  if (error) {
+    console.error("[KM Shorts] " + window.kmLastError, error);
+  } else {
+    console.error("[KM Shorts] " + window.kmLastError);
+  }
+}
+
+window.addEventListener("error", function(event) {
+  reportError(
+    event.message || "Erro JavaScript",
+    event.error || null
+  );
+});
+
+window.addEventListener("unhandledrejection", function(event) {
+  reportError("Erro numa operação assíncrona: " + String(event.reason));
+});
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -475,6 +511,7 @@ function smooth(value) {
 
 function alternateProgress(seconds, duration) {
   var cycle = ((seconds % (duration * 2)) + duration * 2) % (duration * 2);
+
   return cycle <= duration
     ? smooth(cycle / duration)
     : 1 - smooth((cycle - duration) / duration);
@@ -508,8 +545,11 @@ function findActiveLine(seconds) {
   for (var i = 0; i < L.length; i++) {
     var lineTime = Number(L[i].time) || 0;
 
-    if (seconds >= lineTime) active = i;
-    else break;
+    if (seconds >= lineTime) {
+      active = i;
+    } else {
+      break;
+    }
   }
 
   return active;
@@ -584,6 +624,10 @@ function extractCoverColors(image) {
       willReadFrequently: true
     });
 
+    if (!context) {
+      throw new Error("Não foi possível criar o contexto Canvas.");
+    }
+
     context.drawImage(image, 0, 0, 40, 40);
 
     var pixels = context.getImageData(0, 0, 40, 40).data;
@@ -655,9 +699,9 @@ function extractCoverColors(image) {
 }
 
 /*
- * CORREÇÃO DA CAPA:
- * Criar imagens novas e atribuir explicitamente o src.
- * Não utilizar cloneNode(false) para imagens carregadas.
+ * Carregamento da capa.
+ * O callback é sempre chamado, mesmo quando não existe imagem
+ * ou quando a imagem não pode ser carregada.
  */
 
 function setCover(dataUrl, callback) {
@@ -665,41 +709,64 @@ function setCover(dataUrl, callback) {
   $("introCover").innerHTML = "";
   $("backgroundCover").style.backgroundImage = "none";
 
+  window.kmCoverReady = false;
+
   if (!dataUrl) {
-    if (callback) callback();
+    window.kmCoverReady = true;
+
+    if (callback) callback(true);
     return;
   }
 
   var image = new Image();
+  var completed = false;
+
+  function finish(success) {
+    if (completed) return;
+    completed = true;
+
+    window.kmCoverReady = true;
+
+    if (callback) callback(success);
+  }
 
   image.onload = function() {
-    extractCoverColors(image);
+    try {
+      extractCoverColors(image);
 
-    var discImage = document.createElement("img");
-    var cardImage = document.createElement("img");
+      var discImage = document.createElement("img");
+      var cardImage = document.createElement("img");
 
-    discImage.src = dataUrl;
-    cardImage.src = dataUrl;
+      discImage.src = dataUrl;
+      cardImage.src = dataUrl;
 
-    discImage.alt = "Capa do álbum";
-    cardImage.alt = "Capa do álbum";
+      discImage.alt = "Capa do álbum";
+      cardImage.alt = "Capa do álbum";
 
-    $("disc").appendChild(discImage);
-    $("introCover").appendChild(cardImage);
+      $("disc").appendChild(discImage);
+      $("introCover").appendChild(cardImage);
 
-    $("backgroundCover").style.backgroundImage =
-      'url("' + dataUrl.replace(/"/g, "%22") + '")';
+      $("backgroundCover").style.backgroundImage =
+        'url("' + dataUrl.replace(/"/g, "%22") + '")';
 
-    if (callback) callback();
+      finish(true);
+
+    } catch (error) {
+      reportError("Erro ao aplicar a capa.", error);
+      finish(false);
+    }
   };
 
   image.onerror = function() {
-    console.warn("Não foi possível carregar a imagem da capa.");
-
-    if (callback) callback();
+    reportError("Não foi possível carregar a imagem da capa.");
+    finish(false);
   };
 
   image.src = dataUrl;
+
+  if (image.complete && image.naturalWidth > 0) {
+    image.onload();
+  }
 }
 
 function renderAt(seconds) {
@@ -780,49 +847,111 @@ function renderAt(seconds) {
   renderLyricsFrame(t);
   updateProgress(t);
 
+  frameVersion++;
+
   return true;
 }
 
-/* FUNÇÃO PRINCIPAL CHAMADA PELO ANDROID */
+/*
+ * Aguarda dois ciclos de desenho do browser.
+ * Permite que o WebView aplique as alterações visuais antes
+ * de a aplicação Android capturar o fotograma.
+ */
 
-window.kmDataReady = false;
+window.kmWaitForPaint = function() {
+  return new Promise(function(resolve) {
+    requestAnimationFrame(function() {
+      requestAnimationFrame(function() {
+        resolve(true);
+      });
+    });
+  });
+};
+
+/*
+ * Diagnóstico para o Android.
+ */
+
+window.kmGetStatus = function() {
+  return JSON.stringify({
+    pageReady: window.kmPageReady,
+    dataReady: window.kmDataReady,
+    coverReady: window.kmCoverReady,
+    hasSetData: typeof window.kmSetData === "function",
+    hasRenderFrame: typeof window.kmRenderFrame === "function",
+    stageWidth: stage ? stage.clientWidth : 0,
+    stageHeight: stage ? stage.clientHeight : 0,
+    lyricCount: L.length,
+    title: $("songTitle") ? $("songTitle").textContent : "",
+    error: window.kmLastError
+  });
+};
+
+/*
+ * FUNÇÃO PRINCIPAL CHAMADA PELO ANDROID.
+ */
 
 window.kmSetData = function(data) {
+  var currentVersion = ++dataVersion;
+
   window.kmDataReady = false;
-  data = data || {};
+  window.kmCoverReady = false;
+  window.kmLastError = "";
 
-  $("songTitle").textContent =
-    data.title || "Título da música";
+  try {
+    data = data || {};
 
-  $("songArtist").textContent =
-    data.artist || "Nome do artista";
+    $("songTitle").textContent =
+      data.title || "Título da música";
 
-  $("introTitle").textContent =
-    data.title || "Título da música";
+    $("songArtist").textContent =
+      data.artist || "Nome do artista";
 
-  $("introArtist").textContent =
-    data.artist || "Nome do artista";
+    $("introTitle").textContent =
+      data.title || "Título da música";
 
-  L = Array.isArray(data.lyrics) ? data.lyrics.slice() : [];
+    $("introArtist").textContent =
+      data.artist || "Nome do artista";
 
-  L = L.map(function(item) {
-    return {
-      time: Math.max(0, Number(item && item.time) || 0),
-      text: String(item && item.text || "")
-    };
-  }).sort(function(a, b) {
-    return a.time - b.time;
-  });
+    L = Array.isArray(data.lyrics) ? data.lyrics.slice() : [];
 
-  END = Math.max(.1, Number(data.segmentDuration) || 1);
+    L = L.map(function(item) {
+      return {
+        time: Math.max(0, Number(item && item.time) || 0),
+        text: String(item && item.text || "")
+      };
+    }).sort(function(a, b) {
+      return a.time - b.time;
+    });
 
-  renderLines();
+    END = Math.max(.1, Number(data.segmentDuration) || 1);
 
-  setCover(data.cover || "", function() {
-    t = 0;
-    renderAt(0);
-    window.kmDataReady = true;
-  });
+    renderLines();
+
+    setCover(data.cover || "", function() {
+      if (currentVersion !== dataVersion) return;
+
+      t = 0;
+      renderAt(0);
+
+      window.kmWaitForPaint().then(function() {
+        if (currentVersion !== dataVersion) return;
+
+        window.kmDataReady = true;
+
+        console.info(
+          "[KM Shorts] Dados preparados. Letras: " + L.length
+        );
+      });
+    });
+
+    return true;
+
+  } catch (error) {
+    reportError("Erro ao processar os dados enviados pelo Android.", error);
+    window.kmDataReady = false;
+    return false;
+  }
 };
 
 function clearRenderStyles() {
@@ -865,11 +994,21 @@ window.kmSetPlayback = function(seconds, isPlaying) {
   stage.classList.toggle("paused", !playing);
 
   renderAt(seconds);
+
+  return true;
 };
+
+/*
+ * Renderização determinística para exportação.
+ * O Android deve aguardar o callback de evaluateJavascript
+ * e, idealmente, executar kmWaitForPaint antes de desenhar.
+ */
 
 window.kmRenderFrame = function(seconds) {
   stage.classList.add("rendering");
+
   renderAt(seconds);
+
   return true;
 };
 
@@ -887,15 +1026,41 @@ window.kmReset = function() {
   stage.classList.add("paused");
 
   renderAt(0);
+
+  return true;
 };
 
-/* INICIALIZAÇÃO IMEDIATA DA PRÉ-VISUALIZAÇÃO */
+/*
+ * Inicialização da página.
+ * IMPORTANTE: não declara kmDataReady como true.
+ * Os dados só ficam prontos depois de kmSetData().
+ */
 
-document.addEventListener("DOMContentLoaded", function() {
-  renderLines();
-  renderAt(0);
-  window.kmDataReady = true;
-});
+function initializeKMPage() {
+  try {
+    renderLines();
+    renderAt(0);
+
+    window.kmPageReady = true;
+    window.kmDataReady = false;
+
+    console.info("[KM Shorts] Template HTML inicializado.");
+
+  } catch (error) {
+    window.kmPageReady = false;
+    window.kmDataReady = false;
+
+    reportError("Falha na inicialização do template HTML.", error);
+  }
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initializeKMPage, {
+    once: true
+  });
+} else {
+  initializeKMPage();
+}
 
 </script>
 </body>
