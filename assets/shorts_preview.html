@@ -230,59 +230,51 @@ h1 {
   box-shadow: 0 0 2cqw rgba(255,255,255,.4);
 }
 
-/* LETRAS ANIMADAS */
+/* LETRAS: ESTILO ORIGINAL DO HTML */
 
 .lyr {
   position: absolute;
   left: 0;
   right: 0;
-  top: 44cqw;
-  bottom: 23cqw;
+  top: 58cqw;
+  bottom: 42cqw;
   overflow: hidden;
   z-index: 4;
   opacity: 1;
   transform: translateY(0);
   transition: opacity .65s ease,
               transform .75s cubic-bezier(.2,.8,.2,1);
-  -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 86%, transparent);
-  mask-image: linear-gradient(transparent, #000 12%, #000 86%, transparent);
+  -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 82%, transparent);
+  mask-image: linear-gradient(transparent, #000 14%, #000 82%, transparent);
 }
 
 .lines {
-  padding: 0 20cqw 0 9cqw;
+  padding: 0 16cqw 0 6cqw;
   will-change: transform;
-  transition: transform .42s cubic-bezier(.2,.8,.2,1);
+  transition: transform .6s cubic-bezier(.3,.7,.2,1);
 }
 
 .l {
-  font-size: 6.8cqw;
+  font-size: 7.2cqw;
   font-weight: 800;
-  line-height: 1.22;
-  letter-spacing: -.035em;
-  padding: 2.7cqw 0;
-  color: rgba(255,255,255,.23);
-  transform: scale(.94);
-  transform-origin: center left;
-  transition: color .38s ease,
-              transform .38s cubic-bezier(.2,.8,.2,1),
-              opacity .38s ease;
-  opacity: .72;
+  line-height: 1.15;
+  letter-spacing: -.02em;
+  padding: 2.2cqw 0;
+  color: rgba(255,255,255,.38);
+  transform: scale(.92);
+  transform-origin: left center;
+  transition: color .4s ease, transform .4s ease;
   overflow-wrap: anywhere;
-  text-shadow: 0 1cqw 3cqw rgba(0,0,0,.65);
 }
 
 .l.on {
   color: #fff;
-  transform: scale(1.04);
-  opacity: 1;
-  text-shadow: 0 0 3cqw rgba(255,255,255,.13),
-               0 1cqw 3cqw rgba(0,0,0,.7);
+  transform: scale(1);
 }
 
 .l.past {
-  color: rgba(255,255,255,.19);
-  opacity: .4;
-  transform: scale(.91);
+  color: rgba(255,255,255,.2);
+  transform: scale(.92);
 }
 
 /* CARTÃO FINAL */
@@ -515,7 +507,7 @@ function getLineOffset(index) {
 
   var areaHeight = $("lyr").clientHeight;
 
-  return areaHeight * .34 - el.offsetTop - el.offsetHeight / 2;
+  return areaHeight * .30 - el.offsetTop - el.offsetHeight / 2;
 }
 
 function updateLyricsPosition(active, seconds) {
@@ -549,32 +541,18 @@ function renderLyricsFrame(seconds) {
   idx = active;
 
   Array.prototype.forEach.call(lines.children, function(el, index) {
-    var opacity, scale, color;
-
     if (index === active) {
-      var start = Number(L[index].time) || 0;
-      var entrance = smooth((seconds - start) / .32);
-
-      opacity = .76 + .24 * entrance;
-      scale = .96 + .08 * entrance;
-      color = .76 + .24 * entrance;
-
       el.className = "l on";
     } else if (index < active) {
-      opacity = .4;
-      scale = .91;
-      color = .19;
       el.className = "l past";
     } else {
-      opacity = .68;
-      scale = .94;
-      color = .23;
       el.className = "l";
     }
 
-    el.style.opacity = String(opacity);
-    el.style.transform = "scale(" + scale + ")";
-    el.style.color = "rgba(255,255,255," + color + ")";
+    /* O CSS original controla cor, tamanho e destaque das letras. */
+    el.style.opacity = "";
+    el.style.transform = "";
+    el.style.color = "";
   });
 
   updateLyricsPosition(active, seconds);
