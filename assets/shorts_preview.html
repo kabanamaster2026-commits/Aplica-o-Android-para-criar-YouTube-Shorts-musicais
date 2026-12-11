@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="pt-PT">
 <head>
@@ -26,7 +25,7 @@ html, body {
   container-type: inline-size; isolation: isolate; background: var(--bg);
 }
 
-/* FUNDO: A PRÓPRIA CAPA DO SINGLE, COM CORES VIVAS E MOVIMENTO */
+/* FUNDO: CAPA DO SINGLE, ESCURA E COM MOVIMENTO SUBTIL */
 
 .background-cover {
   position: absolute;
@@ -50,7 +49,7 @@ html, body {
   opacity: .08;
 }
 
-/* LUZES DE COR SUAVES, DERIVADAS DA CAPA */
+/* LUZES DE COR SUAVES */
 
 .blob {
   position: absolute;
@@ -230,7 +229,7 @@ h1 {
   box-shadow: 0 0 2cqw rgba(255,255,255,.4);
 }
 
-/* LETRAS: ESTILO ORIGINAL DO HTML */
+/* LETRAS: ESTILO ORIGINAL, SEM ALTERAÇÕES */
 
 .lyr {
   position: absolute;
@@ -297,6 +296,8 @@ h1 {
               transform 1s cubic-bezier(.2,.8,.2,1),
               visibility 0s linear .9s;
 }
+
+/* DISCO DE VINIL DO ECRÃ FINAL */
 
 .intro-cover {
   position: relative;
@@ -718,24 +719,23 @@ function renderAt(seconds) {
   var ending = getEndingProgress(t);
   var fade = ending;
 
-  /* Disco a rodar */
+  /* Disco do cabeçalho */
 
   $("disc").style.transform =
     "rotate(" + (t * 360 / 16) + "deg)";
 
   /*
    * FUNDO ANIMADO:
-   * A própria capa aproxima-se e desloca-se lentamente.
-   * O movimento é calculado pelo tempo do vídeo,
-   * para ficar igual na preview e no MP4.
+   * Movimento muito subtil da própria capa.
+   * Mantém a imagem escura e desfocada.
    */
 
-  var bg = alternateProgress(t, 13);
+  var bg = alternateProgress(t, 26);
 
   $("backgroundCover").style.transform =
-    "scale(" + (1.18 + .14 * bg) + ") translate(" +
-    (-8 + 16 * bg) + "cqw," +
-    (5 - 10 * bg) + "cqw)";
+    "scale(" + (1.20 + .035 * bg) + ") translate(" +
+    (-1.5 + 3 * bg) + "cqw," +
+    (.8 - 1.6 * bg) + "cqw)";
 
   /* Movimentos das luzes */
 
@@ -802,6 +802,15 @@ function renderAt(seconds) {
     "translateY(" + (5 * (1 - ending)) + "cqw) scale(" +
     (.96 + .04 * ending) + ")";
 
+  /*
+   * ROTAÇÃO DO DISCO FINAL:
+   * Uma volta completa a cada 32 segundos.
+   * A rotação acompanha o tempo do vídeo e da exportação.
+   */
+
+  $("introCover").style.transform =
+    "rotate(" + (Math.max(0, t - getEndingStart()) * 360 / 32) + "deg)";
+
   renderLyricsFrame(t);
   updateProgress(t);
 
@@ -861,6 +870,7 @@ function clearRenderStyles() {
     "blob3",
     "lightRing",
     "introCard",
+    "introCover",
     "top",
     "lyr"
   ].forEach(function(id) {
